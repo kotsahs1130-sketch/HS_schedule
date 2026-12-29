@@ -238,7 +238,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* SECTION 1: 전용 휴가 입력란 + 휴가 목록 */}
+      {/* SECTION 1: 전용 근태 입력란 + 근태 목록 */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Leave Input Card */}
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 lg:col-span-5">
@@ -247,9 +247,9 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
               <CalendarPlus className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-slate-900">휴가 입력란</h2>
+              <h2 className="text-base font-bold text-slate-900">근태 입력란</h2>
               <p className="text-xs text-slate-500">
-                팀원 휴가를 입력하면 해당 팀의 가용 인원을 계산해 자동 재배정에 반영합니다.
+                팀원 근태를 입력하면 해당 팀의 가용 인원을 계산해 자동 재배정에 반영합니다.
               </p>
             </div>
           </div>
