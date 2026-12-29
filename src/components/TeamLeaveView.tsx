@@ -323,7 +323,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">휴가 유형</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">근태 유형</label>
                 <select
                   value={leaveType}
                   onChange={(e) => setLeaveType(e.target.value as LeaveType)}
