@@ -355,7 +355,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
                 disabled={!effectiveMemberId}
                 className="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
               >
-                휴가만 등록
+                등록 + 즉시 재배정                
               </button>
               <button
                 type="button"
@@ -364,7 +364,8 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
                 className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-40"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                등록 + 즉시 재배정
+                근태만 등록 재배정 x
+
               </button>
             </div>
           </div>
@@ -376,7 +377,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
             <div className="flex items-center gap-2">
               <UserMinus className="h-4 w-4 text-amber-600" />
               <h3 className="text-base font-bold text-slate-900">
-                등록된 휴가 현황 ({filteredLeaves.length}건)
+                등록된 근태 현황 ({filteredLeaves.length}건)
               </h3>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -398,7 +399,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
                 className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-amber-600"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
-                휴가 반영 전체 재배정
+                근태 반영 전체 재배정
               </button>
             </div>
           </div>
@@ -406,9 +407,9 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
           {filteredLeaves.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 py-10 text-center">
               <UserMinus className="mb-2 h-8 w-8 text-slate-300" />
-              <p className="text-sm font-semibold text-slate-500">등록된 휴가가 없습니다.</p>
+              <p className="text-sm font-semibold text-slate-500">등록된 근태가 없습니다.</p>
               <p className="mt-0.5 text-xs text-slate-400">
-                왼쪽 휴가 입력란에서 팀원 휴가를 등록해 보세요.
+                왼쪽 근태 입력란에서 팀원 근태를 등록해 보세요.
               </p>
             </div>
           ) : (
@@ -446,7 +447,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
                         type="button"
                         onClick={() => onDeleteLeave(lv.id, false)}
                         className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                        title="휴가 삭제"
+                        title="근태 삭제"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -560,7 +561,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
                             handleMemberShortNameChange(team.id, member.id, e.target.value)
                           }
                           placeholder={autoShort || '자동'}
-                          title="휴가 간략 모드에 표시될 이름 (예: 강주, 강지). 비워두면 자동 표기"
+                          title="근태 간략 모드에 표시될 이름 (예: 강주, 강지). 비워두면 자동 표기"
                           className="w-14 shrink-0 rounded-lg border border-slate-200 bg-white px-1.5 py-1.5 text-center text-xs font-bold text-amber-800 placeholder:font-normal placeholder:text-slate-400 focus:border-amber-500 focus:outline-none disabled:bg-slate-100/60"
                         />
                         {team.members.length > 1 && (
@@ -612,7 +613,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
           <div>
             <h2 className="text-base font-bold text-slate-900">과정별 최소 필요 인원 및 배정 규칙</h2>
             <p className="text-xs text-slate-500">
-              휴가로 팀 출근 인원이 아래 기준 미만으로 내려가면 자동 배정에서 제외(또는 대체 팀 지정)됩니다.
+              근태로 팀 출근 인원이 아래 기준 미만으로 내려가면 자동 배정에서 제외(또는 대체 팀 지정)됩니다.
             </p>
           </div>
         </div>
@@ -690,7 +691,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
               }
               className="h-4 w-4 rounded border-slate-300 text-blue-600"
             />
-            반차도 결원(휴가)으로 계산
+            반차도 결원(휴가 등)으로 계산
           </label>
           <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50/40 px-3 py-2.5 text-xs font-bold text-rose-900 hover:bg-rose-50">
             <input
