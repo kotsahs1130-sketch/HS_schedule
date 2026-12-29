@@ -11,7 +11,31 @@
     />
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-blue-100 selection:text-blue-900">
-    <div id="root"></div>
+    <div id="root">
+      <div style="padding: 40px; text-align: center; font-family: sans-serif; color: #475569;">
+        화성체험센터 교육시간표를 불러오는 중입니다...
+      </div>
+    </div>
+    <script>
+      (function () {
+        var lastErr = '';
+        window.addEventListener('error', function (e) {
+          if (e && e.message) lastErr = e.message;
+        });
+        window.setTimeout(function () {
+          var root = document.getElementById('root');
+          if (root && !root.getAttribute('data-mounted') && lastErr) {
+            root.innerHTML =
+              '<div style="max-width:560px;margin:48px auto;padding:20px;border:1px solid #fecaca;background:#fef2f2;border-radius:12px;font-family:sans-serif;color:#991b1b;">' +
+              '<h3 style="margin:0 0 8px 0;font-size:16px;">화면을 불러오는 중 오류가 발생했습니다</h3>' +
+              '<p style="margin:0 0 8px 0;font-size:13px;">브라우저 캐시를 새로고침(Ctrl+F5)하거나 최신 Chrome/Edge 브라우저로 열어주세요.</p>' +
+              '<pre style="white-space:pre-wrap;font-size:11px;background:#fff;padding:10px;border-radius:8px;color:#334155;">' +
+              lastErr +
+              '</pre></div>';
+          }
+        }, 6000);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

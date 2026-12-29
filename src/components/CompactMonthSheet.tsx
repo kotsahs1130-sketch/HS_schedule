@@ -189,7 +189,7 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
       className={`flex flex-col bg-white ${
         isFullscreen
           ? 'fixed inset-0 z-40 h-screen w-screen overflow-auto p-3 sm:p-4'
-          : 'overflow-hidden rounded-2xl border border-slate-300 shadow-xs'
+          : 'overflow-hidden rounded-2xl border border-slate-300 shadow-sm'
       }`}
     >
       {/* Sheet Top Header (Photo Title Bar + Quick Controls) */}
@@ -451,7 +451,7 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                           </div>
                         )}
 
-                        <span className="no-print absolute top-0 right-0 rounded bg-white/90 p-0.5 text-slate-400 opacity-0 shadow-2xs ring-1 ring-slate-200 transition group-hover/lv:opacity-100">
+                        <span className="no-print absolute top-0 right-0 rounded bg-white/90 p-0.5 text-slate-400 opacity-0 shadow-sm ring-1 ring-slate-200 transition group-hover/lv:opacity-100">
                           <Pencil className="h-3 w-3 text-amber-600" />
                         </span>
                       </div>
@@ -670,7 +670,7 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                                 key={c.id}
                                 type="button"
                                 onClick={() => onEditCohort(c)}
-                                className={`inline-flex items-center gap-1 rounded border border-indigo-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-800 shadow-2xs hover:bg-indigo-50 ${
+                                className={`inline-flex items-center gap-1 rounded border border-indigo-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-800 shadow-sm hover:bg-indigo-50 ${
                                   dimmed ? 'opacity-25' : ''
                                 }`}
                               >

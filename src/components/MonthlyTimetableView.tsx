@@ -179,7 +179,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
           hasIssue
             ? 'border-red-300 bg-red-50/90 ring-1 ring-red-200'
             : team
-              ? `${palette.border} ${palette.bgSoft} hover:brightness-98`
+              ? `${palette.border} ${palette.bgSoft} hover:opacity-95`
               : 'border-dashed border-slate-300 bg-slate-50 hover:bg-slate-100'
         } ${isDimmed ? 'opacity-25' : 'opacity-100'} ${compact ? 'p-1.5' : 'p-2.5'}`}
       >
@@ -237,7 +237,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
   return (
     <div className="space-y-4">
       {/* Month Selector + Quick Action Bar */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs sm:p-4">
+      <div className="rounded-2xl border border-slate-200 bg-white p-3.5 shadow-sm sm:p-4">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           {/* 1~12 Month Pills */}
           <div className="flex items-center gap-1 overflow-x-auto pb-1 lg:pb-0">
@@ -255,7 +255,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
                   }}
                   className={`relative shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-bold transition sm:px-3 ${
                     active
-                      ? 'bg-slate-900 text-white shadow-xs'
+                      ? 'bg-slate-900 text-white shadow-sm'
                       : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                   }`}
                 >
@@ -289,7 +289,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
             <button
               type="button"
               onClick={onAutoAssignAll}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-xs hover:bg-blue-700"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
             >
               <Sparkles className="h-3.5 w-3.5" />
               연간 균등 자동배정
@@ -369,7 +369,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
                 type="button"
                 onClick={() => setDesktopMode('compact')}
                 className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
-                  desktopMode === 'compact' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                  desktopMode === 'compact' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
                 <Table2 className="h-3.5 w-3.5" /> 한눈에 간략표
@@ -378,7 +378,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
                 type="button"
                 onClick={() => setDesktopMode('detail')}
                 className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[11px] font-bold transition ${
-                  desktopMode === 'detail' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500 hover:text-slate-800'
+                  desktopMode === 'detail' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500 hover:text-slate-800'
                 }`}
               >
                 <LayoutGrid className="h-3.5 w-3.5" /> 상세 보드
@@ -391,7 +391,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
                 type="button"
                 onClick={() => setMobileMode('cards')}
                 className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
-                  mobileMode === 'cards' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                  mobileMode === 'cards' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
                 }`}
               >
                 <List className="inline h-3.5 w-3.5" /> 카드
@@ -400,7 +400,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
                 type="button"
                 onClick={() => setMobileMode('compact')}
                 className={`rounded-md px-2 py-1 text-[11px] font-semibold ${
-                  mobileMode === 'compact' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                  mobileMode === 'compact' ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'
                 }`}
               >
                 <Table2 className="inline h-3.5 w-3.5" /> 간략표
@@ -447,7 +447,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
                         label: `${selectedMonth}월 ${safeMobileWeekIdx + 1}주차`,
                       })
                     }
-                    className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 shadow-xs"
+                    className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 shadow-sm"
                   >
                     <UserMinus className="h-3 w-3" /> 휴가·메모
                   </button>
@@ -459,14 +459,14 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
                         `${selectedMonth}월 ${safeMobileWeekIdx + 1}주차 이후`,
                       )
                     }
-                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700 shadow-xs"
+                    className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-blue-700 shadow-sm"
                   >
                     <RefreshCw className="h-3 w-3" /> 이후 재배정
                   </button>
                   <button
                     type="button"
                     onClick={() => onToggleLockWeek(weeks[safeMobileWeekIdx].allDates, true)}
-                    className="rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-amber-700 shadow-xs"
+                    className="rounded-lg bg-white px-2 py-1 text-[11px] font-semibold text-amber-700 shadow-sm"
                   >
                     <Lock className="inline h-3 w-3" /> 잠금
                   </button>
@@ -485,7 +485,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
                 return (
                   <div
                     key={d}
-                    className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs"
+                    className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
                   >
                     <div
                       className={`flex items-center justify-between border-b px-3.5 py-2 ${
@@ -612,7 +612,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
           return (
             <div
               key={week.monday}
-              className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs"
+              className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
             >
               {/* Week Header Bar */}
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-800 px-4 py-2.5 text-white">

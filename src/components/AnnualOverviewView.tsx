@@ -63,7 +63,7 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
     <div className="space-y-5">
       {/* Top KPI Cards */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
             <span>연간 총 교육인원</span>
             <Users className="h-4 w-4 text-blue-600" />
@@ -75,7 +75,7 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
           <div className="mt-1 text-[11px] text-slate-400">총 {cohorts.length}개 기수</div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
             <span>버스양성 기수</span>
             <Bus className="h-4 w-4 text-indigo-600" />
@@ -89,7 +89,7 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
             <span>1·2강의실 합반</span>
             <Award className="h-4 w-4 text-orange-500" />
@@ -103,7 +103,7 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
             <span>주말(택경) 배정</span>
             <CalendarRange className="h-4 w-4 text-emerald-600" />
@@ -117,7 +117,7 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
           </div>
         </div>
 
-        <div className="col-span-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:col-span-1">
+        <div className="col-span-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm lg:col-span-1">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
             <span>배정 건전성</span>
             {errorCount === 0 && warningCount === 0 ? (
@@ -140,7 +140,7 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
       </div>
 
       {/* Team Fairness Comparison Bars */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="text-base font-bold text-slate-900">
@@ -253,7 +253,7 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
       </div>
 
       {/* 1~12 Month x Team Workload Heatmap Matrix */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-3">
           <h3 className="text-base font-bold text-slate-900">
             월별 팀 교육일수 한눈에 보기 (클릭 시 해당 월 이동)
@@ -332,7 +332,7 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
       </div>
 
       {/* Conflicts & Warnings Panel */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <h3 className="mb-3 flex items-center gap-2 text-base font-bold text-slate-900">
           {conflicts.length === 0 ? (
             <>
@@ -378,7 +378,7 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onEditCohortById(cf.cohortId)}
-                  className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-xs ring-1 ring-slate-200 hover:bg-slate-50"
+                  className="rounded-lg bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 shadow-sm ring-1 ring-slate-200 hover:bg-slate-50"
                 >
                   일정 수정
                 </button>

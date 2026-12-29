@@ -210,7 +210,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
       {/* SECTION 1: 전용 휴가 입력란 + 휴가 목록 */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* Leave Input Card */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5 lg:col-span-5">
+        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 lg:col-span-5">
           <div className="mb-4 flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
               <CalendarPlus className="h-5 w-5" />
@@ -330,7 +330,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
                 type="button"
                 onClick={() => handleSubmitLeave(true)}
                 disabled={!effectiveMemberId}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-blue-700 disabled:opacity-40"
+                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-40"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 등록 + 즉시 재배정
@@ -340,7 +340,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
         </div>
 
         {/* Registered Leaves List */}
-        <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5 lg:col-span-7">
+        <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 lg:col-span-7">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <UserMinus className="h-4 w-4 text-amber-600" />
@@ -364,7 +364,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
               <button
                 type="button"
                 onClick={onReassignWithLeaves}
-                className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-amber-600"
+                className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-amber-600"
               >
                 <RefreshCw className="h-3.5 w-3.5" />
                 휴가 반영 전체 재배정
@@ -429,7 +429,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
       </div>
 
       {/* SECTION 2: 팀 및 팀원 명단 (빈칸 자동 무시) */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
@@ -468,7 +468,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
                     <button
                       type="button"
                       onClick={() => handleTeamColorCycle(team.id)}
-                      className={`h-5 w-5 shrink-0 rounded-full ${pal.bg} ring-2 ring-white shadow-xs`}
+                      className={`h-5 w-5 shrink-0 rounded-full ${pal.bg} ring-2 ring-white shadow-sm`}
                       title="클릭하여 팀 색상 변경"
                     />
                     <input
@@ -479,7 +479,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
                     />
                   </div>
                   <div className="flex items-center gap-1">
-                    <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-slate-700 shadow-2xs">
+                    <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-bold text-slate-700 shadow-sm">
                       {activeCount}명
                     </span>
                     {teams.length > 2 && (
@@ -553,7 +553,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
       </div>
 
       {/* SECTION 3: 과정별 최소 필요 인원 및 자동배정 규칙 설정 */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs sm:p-5">
+      <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5">
         <div className="mb-4 flex items-center gap-2.5">
           <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
             <Settings2 className="h-5 w-5" />

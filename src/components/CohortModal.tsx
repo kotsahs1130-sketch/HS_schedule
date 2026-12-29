@@ -396,7 +396,7 @@ export const CohortModal: React.FC<CohortModalProps> = ({
                   .map((s) => (
                     <div
                       key={s.date}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs shadow-xs"
+                      className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs shadow-sm"
                     >
                       <div>
                         <span className="font-bold text-slate-800">{formatShortDate(s.date)}</span>
@@ -493,7 +493,7 @@ export const CohortModal: React.FC<CohortModalProps> = ({
             <button
               type="button"
               onClick={() => handleSubmit(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-xs hover:bg-blue-700"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
             >
               <RefreshCw className="h-3.5 w-3.5" />
               저장 + 이후 일정 균등 재배정

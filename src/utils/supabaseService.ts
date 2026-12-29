@@ -77,11 +77,24 @@ function getClient(cfg: SupabaseConfig): SupabaseClient {
 
 export async function hashPasscode(passcode: string): Promise<string> {
   if (!passcode.trim()) return '';
-  const enc = new TextEncoder().encode(`hwaseong-center::${passcode.trim()}`);
-  const buf = await crypto.subtle.digest('SHA-256', enc);
-  return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
+  const raw = `hwaseong-center::${passcode.trim()}`;
+  if (typeof crypto !== 'undefined' && crypto.subtle && typeof TextEncoder !== 'undefined') {
+    try {
+      const enc = new TextEncoder().encode(raw);
+      const buf = await crypto.subtle.digest('SHA-256', enc);
+      return Array.from(new Uint8Array(buf))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    } catch {
+      // fall through to simple deterministic hash
+    }
+  }
+  let h = 2166136261;
+  for (let i = 0; i < raw.length; i++) {
+    h ^= raw.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return `fnv-${(h >>> 0).toString(16)}`;
 }
 
 export interface RemoteFetchResult {

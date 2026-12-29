@@ -248,7 +248,7 @@ export const QuickLeaveMemoModal: React.FC<QuickLeaveMemoModalProps> = ({
                   return (
                     <div
                       key={lv.id}
-                      className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-xs shadow-2xs"
+                      className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-xs shadow-sm"
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${pal.badge}`}>

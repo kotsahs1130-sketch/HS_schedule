@@ -140,7 +140,7 @@ export const DataSyncView: React.FC<DataSyncViewProps> = ({
       {/* SECTION 1: 엑셀 업로드 & 다운로드 */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         {/* Excel Upload */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-3 flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-100 text-blue-700">
               <Upload className="h-5 w-5" />
@@ -215,7 +215,7 @@ export const DataSyncView: React.FC<DataSyncViewProps> = ({
         </div>
 
         {/* Excel Export & JSON Backup */}
-        <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+        <div className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div>
             <div className="mb-3 flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-100 text-emerald-700">
@@ -233,7 +233,7 @@ export const DataSyncView: React.FC<DataSyncViewProps> = ({
               <button
                 type="button"
                 onClick={onExportFullExcel}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-xs hover:bg-emerald-700"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-3 text-sm font-bold text-white shadow-sm hover:bg-emerald-700"
               >
                 <FileSpreadsheet className="h-4 w-4" />
                 {workspace.year}년 전체(1~12월 + 통계) 엑셀 다운로드
@@ -304,7 +304,7 @@ export const DataSyncView: React.FC<DataSyncViewProps> = ({
       </div>
 
       {/* SECTION 2: Supabase 실시간 다중 PC 공유 설정 */}
-      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs">
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div
@@ -422,7 +422,7 @@ export const DataSyncView: React.FC<DataSyncViewProps> = ({
                 passcodeInput.trim(),
               )
             }
-            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-indigo-700"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700"
           >
             <FolderSync className="h-3.5 w-3.5" />
             설정 저장 및 실시간 연결
