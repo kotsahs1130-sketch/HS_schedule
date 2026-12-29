@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { classifyLegalSubType } from '../types/schedule';
 import { createInitialWorkspace, resolveMemberShortName } from '../data/default2027';
 import { analyzeSchedule, runAutoAssign } from '../engine/scheduler';
 import { computePeriodProgress } from './periodStats';
@@ -69,5 +70,14 @@ describe('periodStats & holidayService', () => {
     const dislikedDays = stats.map((s) => s.dislikedDays);
     const spread = Math.max(...dislikedDays) - Math.min(...dislikedDays);
     expect(spread).toBeLessThanOrEqual(2);
+  });
+
+  it('classifies legal education sub-types accurately (택시/화물/택시+화물/버스)', () => {
+    expect(classifyLegalSubType('택시')).toBe('택시');
+    expect(classifyLegalSubType('화물')).toBe('화물');
+    expect(classifyLegalSubType('택시+화물')).toBe('택시+화물');
+    expect(classifyLegalSubType('화물/택시 합반')).toBe('택시+화물');
+    expect(classifyLegalSubType('버스')).toBe('버스');
+    expect(classifyLegalSubType('법정')).toBe('미지정');
   });
 });

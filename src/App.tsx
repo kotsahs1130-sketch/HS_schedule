@@ -48,6 +48,10 @@ import { AnnualOverviewView } from './components/AnnualOverviewView';
 import { TeamLeaveView } from './components/TeamLeaveView';
 import { DataSyncView } from './components/DataSyncView';
 import { CohortModal } from './components/CohortModal';
+import {
+  ConfirmReassignModal,
+  PendingReassignRequest,
+} from './components/ConfirmReassignModal';
 
 type TabKey = 'monthly' | 'annual' | 'teams' | 'data';
 
@@ -86,6 +90,7 @@ export function App() {
   const [passModalOpen, setPassModalOpen] = useState<boolean>(false);
   const [passInput, setPassInput] = useState('');
   const [passError, setPassError] = useState('');
+  const [pendingReassign, setPendingReassign] = useState<PendingReassignRequest | null>(null);
 
   const pendingCommitRef = useRef<{
     updater: (prev: WorkspaceState) => WorkspaceState;
@@ -343,48 +348,76 @@ export function App() {
     [conflicts],
   );
 
-  // Handlers
+  // Handlers (all reassign actions ask for explicit user confirmation first!)
   const handleAutoAssignAll = () => {
-    commitWorkspace(
-      (prev) => ({
-        ...prev,
-        cohorts: runAutoAssign(prev.cohorts, prev.teams, prev.leaves, prev.settings, {
-          preserveLocked: true,
-          reassignRooms: false,
-        }),
-      }),
-      '잠금 일정을 제외하고 연간 전체를 공정하게 재배정했습니다.',
-    );
+    const unlockedCount = workspace.cohorts.filter((c) => !c.locked).length;
+    setPendingReassign({
+      title: '연간 전체 자동 재배정 확인',
+      scopeLabel: `${workspace.year}년 전체 (잠금 해제 ${unlockedCount}개 기수)`,
+      description: '등록된 근태와 공정성 규칙(버스·합반·주말·기피교육)을 반영해 연간 전체 일정을 다시 배정하시겠습니까?',
+      onConfirm: () => {
+        commitWorkspace(
+          (prev) => ({
+            ...prev,
+            cohorts: runAutoAssign(prev.cohorts, prev.teams, prev.leaves, prev.settings, {
+              preserveLocked: true,
+              reassignRooms: false,
+            }),
+          }),
+          '잠금 일정을 제외하고 연간 전체를 공정하게 재배정했습니다.',
+        );
+      },
+    });
   };
 
   const handleAutoAssignMonth = (month: number) => {
     const mm = String(month).padStart(2, '0');
     const fromDate = `${workspace.year}-${mm}-01`;
     const toDate = `${workspace.year}-${mm}-31`;
-    commitWorkspace(
-      (prev) => ({
-        ...prev,
-        cohorts: runAutoAssign(prev.cohorts, prev.teams, prev.leaves, prev.settings, {
-          fromDate,
-          toDate,
-          preserveLocked: true,
-        }),
-      }),
-      `${month}월 일정을 공정하게 재배정했습니다.`,
-    );
+    const unlockedCount = workspace.cohorts.filter(
+      (c) => !c.locked && (c.dates[0] ?? '') >= fromDate && (c.dates[0] ?? '') <= toDate,
+    ).length;
+    setPendingReassign({
+      title: `${month}월 일정 재배정 확인`,
+      scopeLabel: `${workspace.year}년 ${month}월 (잠금 해제 ${unlockedCount}개 기수)`,
+      description: `${month}월의 잠금 해제된 일정만 이전 누적 실적과 근태에 맞춰 다시 배정하시겠습니까?`,
+      onConfirm: () => {
+        commitWorkspace(
+          (prev) => ({
+            ...prev,
+            cohorts: runAutoAssign(prev.cohorts, prev.teams, prev.leaves, prev.settings, {
+              fromDate,
+              toDate,
+              preserveLocked: true,
+            }),
+          }),
+          `${month}월 일정을 공정하게 재배정했습니다.`,
+        );
+      },
+    });
   };
 
   const handleAutoAssignFromDate = (fromDate: string, label: string) => {
-    commitWorkspace(
-      (prev) => ({
-        ...prev,
-        cohorts: runAutoAssign(prev.cohorts, prev.teams, prev.leaves, prev.settings, {
-          fromDate,
-          preserveLocked: true,
-        }),
-      }),
-      `${label} 일정을 이전 누적 현황에 맞춰 균등 재배정했습니다.`,
-    );
+    const unlockedCount = workspace.cohorts.filter(
+      (c) => !c.locked && (c.dates[0] ?? '') >= fromDate,
+    ).length;
+    setPendingReassign({
+      title: '이후 일정 균등 재배정 확인',
+      scopeLabel: `${label} (잠금 해제 ${unlockedCount}개 기수)`,
+      description: `${fromDate} 이전 일정은 그대로 유지하고, 이후 일정만 다시 배정하시겠습니까?`,
+      onConfirm: () => {
+        commitWorkspace(
+          (prev) => ({
+            ...prev,
+            cohorts: runAutoAssign(prev.cohorts, prev.teams, prev.leaves, prev.settings, {
+              fromDate,
+              preserveLocked: true,
+            }),
+          }),
+          `${label} 일정을 이전 누적 현황에 맞춰 균등 재배정했습니다.`,
+        );
+      },
+    });
   };
 
   const handleToggleLockWeek = (dates: string[], lock: boolean) => {
@@ -401,48 +434,75 @@ export function App() {
   };
 
   const handleSaveCohort = (saved: Cohort, rebalanceAfter: boolean) => {
-    commitWorkspace((prev) => {
-      const exists = prev.cohorts.some((c) => c.id === saved.id);
-      let nextCohorts = exists
-        ? prev.cohorts.map((c) => (c.id === saved.id ? saved : c))
-        : [...prev.cohorts, saved];
+    const doSave = (runRebalance: boolean) => {
+      commitWorkspace((prev) => {
+        const exists = prev.cohorts.some((c) => c.id === saved.id);
+        let nextCohorts = exists
+          ? prev.cohorts.map((c) => (c.id === saved.id ? saved : c))
+          : [...prev.cohorts, saved];
 
-      if (rebalanceAfter && saved.dates.length > 0) {
-        const fromDate = saved.dates[0];
-        nextCohorts = runAutoAssign(nextCohorts, prev.teams, prev.leaves, prev.settings, {
-          fromDate,
-          preserveLocked: true,
-        });
-      } else {
-        nextCohorts = refreshUnderstaffedAndSubstitutes(
-          nextCohorts,
-          prev.teams,
-          prev.leaves,
-          prev.settings,
-          false,
-        );
-      }
+        if (runRebalance && saved.dates.length > 0) {
+          const fromDate = saved.dates[0];
+          nextCohorts = runAutoAssign(nextCohorts, prev.teams, prev.leaves, prev.settings, {
+            fromDate,
+            preserveLocked: true,
+          });
+        } else {
+          nextCohorts = refreshUnderstaffedAndSubstitutes(
+            nextCohorts,
+            prev.teams,
+            prev.leaves,
+            prev.settings,
+            false,
+          );
+        }
 
-      return { ...prev, cohorts: nextCohorts };
-    }, rebalanceAfter ? '일정 저장 후 이후 일정을 균등하게 재배정했습니다.' : '일정을 저장했습니다.');
-    setModalOpen(false);
-    setEditingCohort(null);
+        return { ...prev, cohorts: nextCohorts };
+      }, runRebalance ? '일정 저장 후 이후 일정을 균등하게 재배정했습니다.' : '일정을 저장했습니다.');
+      setModalOpen(false);
+      setEditingCohort(null);
+    };
+
+    if (rebalanceAfter && saved.dates.length > 0) {
+      setPendingReassign({
+        title: '저장 및 이후 일정 재배정 확인',
+        scopeLabel: `${saved.dates[0]} 이후 잠금 해제 일정`,
+        description: `수정한 '${saved.category} ${saved.label}' 일정을 저장하고, 이후의 잠금 해제된 일정을 균등 재배정하시겠습니까?`,
+        onConfirm: () => doSave(true),
+      });
+    } else {
+      doSave(false);
+    }
   };
 
   const handleDeleteCohort = (cohortId: string, rebalanceAfter: boolean) => {
-    commitWorkspace((prev) => {
-      const target = prev.cohorts.find((c) => c.id === cohortId);
-      let nextCohorts = prev.cohorts.filter((c) => c.id !== cohortId);
-      if (rebalanceAfter && target && target.dates.length > 0) {
-        nextCohorts = runAutoAssign(nextCohorts, prev.teams, prev.leaves, prev.settings, {
-          fromDate: target.dates[0],
-          preserveLocked: true,
-        });
-      }
-      return { ...prev, cohorts: nextCohorts };
-    }, rebalanceAfter ? '일정 삭제 후 이후 일정을 균등 재배정했습니다.' : '일정을 삭제했습니다.');
-    setModalOpen(false);
-    setEditingCohort(null);
+    const target = workspace.cohorts.find((c) => c.id === cohortId);
+    const doDelete = (runRebalance: boolean) => {
+      commitWorkspace((prev) => {
+        const t = prev.cohorts.find((c) => c.id === cohortId);
+        let nextCohorts = prev.cohorts.filter((c) => c.id !== cohortId);
+        if (runRebalance && t && t.dates.length > 0) {
+          nextCohorts = runAutoAssign(nextCohorts, prev.teams, prev.leaves, prev.settings, {
+            fromDate: t.dates[0],
+            preserveLocked: true,
+          });
+        }
+        return { ...prev, cohorts: nextCohorts };
+      }, runRebalance ? '일정 삭제 후 이후 일정을 균등 재배정했습니다.' : '일정을 삭제했습니다.');
+      setModalOpen(false);
+      setEditingCohort(null);
+    };
+
+    if (rebalanceAfter && target && target.dates.length > 0) {
+      setPendingReassign({
+        title: '일정 삭제 및 이후 재배정 확인',
+        scopeLabel: `${target.dates[0]} 이후 잠금 해제 일정`,
+        description: `'${target.category} ${target.label}' 일정을 삭제하고 이후 일정을 재배정하시겠습니까?`,
+        onConfirm: () => doDelete(true),
+      });
+    } else {
+      doDelete(false);
+    }
   };
 
   const handleUpdateTeams = (nextTeams: Team[]) => {
@@ -459,41 +519,46 @@ export function App() {
     }));
   };
 
-  const handleAddLeave = (leave: LeaveEntry, reassignAfter: boolean) => {
+  const handleAddLeave = (leave: LeaveEntry) => {
     commitWorkspace((prev) => {
       const nextLeaves = [...prev.leaves, leave];
-      const nextCohorts = reassignAfter
-        ? runAutoAssign(prev.cohorts, prev.teams, nextLeaves, prev.settings, {
-            fromDate: leave.startDate,
-            preserveLocked: true,
-          })
-        : refreshUnderstaffedAndSubstitutes(
-            prev.cohorts,
-            prev.teams,
-            nextLeaves,
-            prev.settings,
-            false,
-          );
+      const nextCohorts = refreshUnderstaffedAndSubstitutes(
+        prev.cohorts,
+        prev.teams,
+        nextLeaves,
+        prev.settings,
+        false,
+      );
       return { ...prev, leaves: nextLeaves, cohorts: nextCohorts };
-    }, reassignAfter ? `${leave.memberName} 휴가 등록 및 이후 일정 재배정을 완료했습니다.` : `${leave.memberName} 휴가를 등록했습니다.`);
+    }, `${leave.memberName} 근태(${leave.type})를 등록했습니다.`);
   };
 
-  const handleDeleteLeave = (leaveId: string, reassignAfter: boolean) => {
+  const handleUpdateLeave = (updated: LeaveEntry) => {
+    commitWorkspace((prev) => {
+      const nextLeaves = prev.leaves.map((l) => (l.id === updated.id ? updated : l));
+      const nextCohorts = refreshUnderstaffedAndSubstitutes(
+        prev.cohorts,
+        prev.teams,
+        nextLeaves,
+        prev.settings,
+        false,
+      );
+      return { ...prev, leaves: nextLeaves, cohorts: nextCohorts };
+    }, `${updated.memberName} 근태(${updated.type})를 수정했습니다.`);
+  };
+
+  const handleDeleteLeave = (leaveId: string) => {
     commitWorkspace((prev) => {
       const nextLeaves = prev.leaves.filter((l) => l.id !== leaveId);
-      const nextCohorts = reassignAfter
-        ? runAutoAssign(prev.cohorts, prev.teams, nextLeaves, prev.settings, {
-            preserveLocked: true,
-          })
-        : refreshUnderstaffedAndSubstitutes(
-            prev.cohorts,
-            prev.teams,
-            nextLeaves,
-            prev.settings,
-            false,
-          );
+      const nextCohorts = refreshUnderstaffedAndSubstitutes(
+        prev.cohorts,
+        prev.teams,
+        nextLeaves,
+        prev.settings,
+        false,
+      );
       return { ...prev, leaves: nextLeaves, cohorts: nextCohorts };
-    }, '휴가 기록을 삭제했습니다.');
+    }, '근태 기록을 삭제했습니다.');
   };
 
   const handleSaveNotes = (
@@ -751,8 +816,8 @@ export function App() {
     },
     {
       key: 'teams',
-      label: '팀·인원 및 휴가',
-      shortLabel: '팀·휴가',
+      label: '팀·인원 및 근태',
+      shortLabel: '팀·근태',
       icon: <Users className="h-4 w-4" />,
       badge: workspace.leaves.length > 0 ? workspace.leaves.length : undefined,
     },
@@ -779,7 +844,7 @@ export function App() {
                 </span>
               </div>
               <p className="hidden text-[11px] text-slate-500 sm:block">
-                1·2강의실 합반 · 관제동 버스양성 · 팀별 공정 자동배정 & 휴가 재배정
+                1·2강의실 합반 · 관제동 버스양성 · 팀별 공정 자동배정 & 근태 관리
               </p>
             </div>
           </div>
@@ -899,6 +964,7 @@ export function App() {
               setModalOpen(true);
             }}
             onAddLeave={handleAddLeave}
+            onUpdateLeave={handleUpdateLeave}
             onDeleteLeave={handleDeleteLeave}
             onSaveNotes={handleSaveNotes}
             onSaveSingleDateMemo={handleSaveSingleDateMemo}
@@ -949,6 +1015,7 @@ export function App() {
             settings={workspace.settings}
             onUpdateTeams={handleUpdateTeams}
             onAddLeave={handleAddLeave}
+            onUpdateLeave={handleUpdateLeave}
             onDeleteLeave={handleDeleteLeave}
             onUpdateSettings={handleUpdateSettings}
             onReassignWithLeaves={handleAutoAssignAll}
@@ -1106,6 +1173,14 @@ export function App() {
             </div>
           </form>
         </div>
+      )}
+
+      {/* Reassign Confirmation Modal (safety gate for all reassign actions) */}
+      {pendingReassign && (
+        <ConfirmReassignModal
+          request={pendingReassign}
+          onCancel={() => setPendingReassign(null)}
+        />
       )}
 
       {/* Toast Banner */}

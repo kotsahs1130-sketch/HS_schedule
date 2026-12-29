@@ -43,8 +43,9 @@ interface MonthlyTimetableViewProps {
   conflicts: ConflictItem[];
   onEditCohort: (cohort: Cohort) => void;
   onAddCohort: (date?: string, room?: RoomId) => void;
-  onAddLeave: (leave: LeaveEntry, reassignAfter: boolean) => void;
-  onDeleteLeave: (leaveId: string, reassignAfter: boolean) => void;
+  onAddLeave: (leave: LeaveEntry) => void;
+  onUpdateLeave: (leave: LeaveEntry) => void;
+  onDeleteLeave: (leaveId: string) => void;
   onSaveNotes: (weekMonday: string, weeklyNote: string, dailyNotes: Record<string, string>) => void;
   onSaveSingleDateMemo: (date: string, memo: string) => void;
   onAutoAssignMonth: (month: number) => void;
@@ -68,6 +69,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
   onEditCohort,
   onAddCohort,
   onAddLeave,
+  onUpdateLeave,
   onDeleteLeave,
   onSaveNotes,
   onSaveSingleDateMemo,
@@ -314,18 +316,18 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
             <button
               type="button"
               onClick={() => onAutoAssignMonth(selectedMonth)}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100"
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-900"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className="h-3 w-3" />
               {selectedMonth}월 재배정
             </button>
             <button
               type="button"
               onClick={onAutoAssignAll}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              연간 균등 자동배정
+              <Sparkles className="h-3 w-3" />
+              전체 재배정
             </button>
             <button
               type="button"
@@ -482,7 +484,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
                     }
                     className="inline-flex items-center gap-1 rounded-lg bg-amber-100 px-2.5 py-1 text-[11px] font-bold text-amber-900 shadow-sm"
                   >
-                    <UserMinus className="h-3 w-3" /> 휴가·메모
+                    <UserMinus className="h-3 w-3" /> 근태·메모
                   </button>
                   <button
                     type="button"
@@ -571,7 +573,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
                     {dayLeaves.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1 border-b border-amber-100 bg-amber-50/60 px-3.5 py-1.5 text-[11px] text-amber-800">
                         <UserMinus className="h-3.5 w-3.5 shrink-0" />
-                        <span className="font-semibold">휴가:</span>
+                        <span className="font-semibold">근태:</span>
                         {dayLeaves.map((lv, i) => (
                           <span key={i} className="rounded bg-white/80 px-1.5 py-0.5 text-[10px]">
                             {lv.teamName} {lv.memberName}({lv.type})
@@ -914,6 +916,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
           dailyNotes={dailyNotes}
           onClose={() => setLeaveModalWeek(null)}
           onAddLeave={onAddLeave}
+          onUpdateLeave={onUpdateLeave}
           onDeleteLeave={onDeleteLeave}
           onSaveNotes={onSaveNotes}
         />

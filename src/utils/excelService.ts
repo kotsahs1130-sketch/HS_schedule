@@ -319,7 +319,7 @@ export function exportScheduleToExcel(workspace: WorkspaceState, singleMonth?: n
       '수', '', '',
       '목', '', '',
       '금', '', '',
-      '휴가 및 특이사항',
+      '근태 및 특이사항',
     ]);
     aoa.push([
       '',
@@ -470,7 +470,11 @@ export function exportScheduleToExcel(workspace: WorkspaceState, singleMonth?: n
       '합반 횟수',
       '택양 단독(일)',
       '주말(택경) 횟수',
-      '법정(일)',
+      '법정(합계)',
+      '법정(택시)',
+      '법정(화물)',
+      '법정(택시+화물)',
+      '법정(버스)',
       '일기(일)',
       '기피교육 합계(일)',
       '기타 단기(일)',
@@ -489,6 +493,10 @@ export function exportScheduleToExcel(workspace: WorkspaceState, singleMonth?: n
       s.soloTaxiDays,
       s.weekendCohorts,
       s.beopjeongDays,
+      s.beopjeongBreakdown['택시'] ?? 0,
+      s.beopjeongBreakdown['화물'] ?? 0,
+      s.beopjeongBreakdown['택시+화물'] ?? 0,
+      s.beopjeongBreakdown['버스'] ?? 0,
       s.ilgiDays,
       s.dislikedDays,
       s.otherShortDays,
@@ -563,17 +571,36 @@ export function exportPeriodStatsToExcel(year: number, summary: PeriodProgressSu
     [],
     ['[과정별 진행 실적]'],
     ['과정', '기간 일수', '연간 일수', '진행률(%)', '기간 인원(명)', '연간 인원(명)', '완료 기수', '진행중 기수', '연간 기수'],
-    ...summary.byCategory.map((c) => [
-      c.category,
-      c.periodDays,
-      c.annualDays,
-      `${c.progressPct}%`,
-      c.periodTrainees,
-      c.annualTrainees,
-      c.completedCohorts,
-      c.activeCohorts,
-      c.annualCohorts,
-    ]),
+    ...summary.byCategory.flatMap((c) => {
+      const mainRow: (string | number)[] = [
+        c.category,
+        c.periodDays,
+        c.annualDays,
+        `${c.progressPct}%`,
+        c.periodTrainees,
+        c.annualTrainees,
+        c.completedCohorts,
+        c.activeCohorts,
+        c.annualCohorts,
+      ];
+      if (c.category === '법정' && summary.legalBreakdown.length > 0) {
+        return [
+          mainRow,
+          ...summary.legalBreakdown.map((sub) => [
+            `  └ 법정(${sub.subType})`,
+            sub.periodDays,
+            sub.annualDays,
+            `${sub.progressPct}%`,
+            sub.periodTrainees,
+            sub.annualTrainees,
+            sub.completedCohorts,
+            sub.activeCohorts,
+            sub.annualCohorts,
+          ]),
+        ];
+      }
+      return [mainRow];
+    }),
     [],
     ['[팀별 기간 실적]'],
     [

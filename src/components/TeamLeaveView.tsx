@@ -2,12 +2,14 @@ import React, { useMemo, useState } from 'react';
 import {
   CalendarPlus,
   Eraser,
+  Pencil,
   Plus,
   RefreshCw,
   Settings2,
   Trash2,
   UserMinus,
   Users,
+  X,
 } from 'lucide-react';
 import {
   Cohort,
@@ -31,8 +33,9 @@ interface TeamLeaveViewProps {
   cohorts: Cohort[];
   settings: ScheduleSettings;
   onUpdateTeams: (teams: Team[]) => void;
-  onAddLeave: (leave: LeaveEntry, reassignAfter: boolean) => void;
-  onDeleteLeave: (leaveId: string, reassignAfter: boolean) => void;
+  onAddLeave: (leave: LeaveEntry) => void;
+  onUpdateLeave: (leave: LeaveEntry) => void;
+  onDeleteLeave: (leaveId: string) => void;
   onUpdateSettings: (settings: ScheduleSettings) => void;
   onReassignWithLeaves: () => void;
 }
@@ -45,11 +48,13 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
   settings,
   onUpdateTeams,
   onAddLeave,
+  onUpdateLeave,
   onDeleteLeave,
   onUpdateSettings,
   onReassignWithLeaves,
 }) => {
-  // Leave input form state
+  // Attendance (근태) input/edit form state
+  const [editingLeaveId, setEditingLeaveId] = useState<string | null>(null);
   const [selectedTeamId, setSelectedTeamId] = useState<string>(teams[0]?.id ?? '');
   const selectedTeam = useMemo(
     () => teams.find((t) => t.id === selectedTeamId) ?? teams[0],
@@ -72,25 +77,44 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
   const [note, setNote] = useState<string>('');
   const [monthFilter, setMonthFilter] = useState<string>('ALL');
 
-  const handleSubmitLeave = (reassignAfter: boolean) => {
+  const handleStartEditLeave = (lv: LeaveEntry) => {
+    setEditingLeaveId(lv.id);
+    setSelectedTeamId(lv.teamId);
+    setSelectedMemberId(lv.memberId);
+    setLeaveType(lv.type);
+    setStartDate(lv.startDate);
+    setEndDate(lv.endDate);
+    setNote(lv.note ?? '');
+  };
+
+  const handleCancelEditLeave = () => {
+    setEditingLeaveId(null);
+    setNote('');
+  };
+
+  const handleSubmitLeave = () => {
     if (!selectedTeam || !effectiveMemberId || !startDate) return;
     const member = activeMembersOfSelected.find((m) => m.id === effectiveMemberId);
     if (!member) return;
     const finalEnd = endDate && endDate >= startDate ? endDate : startDate;
 
-    onAddLeave(
-      {
-        id: generateId('lv'),
-        teamId: selectedTeam.id,
-        memberId: member.id,
-        memberName: member.name.trim(),
-        startDate,
-        endDate: finalEnd,
-        type: leaveType,
-        note: note.trim() || undefined,
-      },
-      reassignAfter,
-    );
+    const payload: LeaveEntry = {
+      id: editingLeaveId ?? generateId('lv'),
+      teamId: selectedTeam.id,
+      memberId: member.id,
+      memberName: member.name.trim(),
+      startDate,
+      endDate: finalEnd,
+      type: leaveType,
+      note: note.trim() || undefined,
+    };
+
+    if (editingLeaveId) {
+      onUpdateLeave(payload);
+      setEditingLeaveId(null);
+    } else {
+      onAddLeave(payload);
+    }
     setNote('');
   };
 
@@ -238,20 +262,59 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* SECTION 1: 전용 휴가 입력란 + 휴가 목록 */}
+      {/* Compact Top Utility Strip with single small cautious Reassign button */}
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm">
+        <div className="text-xs font-semibold text-slate-600">
+          근태 등록·수정 및 규칙 변경은 즉시 저장됩니다. 시간표 팀 배정을 다시 계산할 때만 우측 버튼을 눌러주세요.
+        </div>
+        <button
+          type="button"
+          onClick={onReassignWithLeaves}
+          className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-bold text-amber-900 transition hover:bg-amber-100"
+          title="근태 및 배정 규칙을 반영해 잠금 해제된 일정을 다시 배정합니다 (확인 후 실행)"
+        >
+          <RefreshCw className="h-3 w-3" />
+          근태·규칙 반영 재배정
+        </button>
+      </div>
+
+      {/* SECTION 1: 전용 근태 입력/수정란 + 근태 목록 */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* Leave Input Card */}
-        <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 lg:col-span-5">
-          <div className="mb-4 flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-100 text-amber-700">
-              <CalendarPlus className="h-5 w-5" />
+        {/* Attendance Input/Edit Card */}
+        <div
+          className={`rounded-2xl border bg-white p-4 shadow-sm sm:p-5 lg:col-span-5 ${
+            editingLeaveId ? 'border-blue-400 ring-2 ring-blue-100' : 'border-slate-200'
+          }`}
+        >
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <div
+                className={`flex h-9 w-9 items-center justify-center rounded-xl ${
+                  editingLeaveId ? 'bg-blue-100 text-blue-700' : 'bg-amber-100 text-amber-700'
+                }`}
+              >
+                <CalendarPlus className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-bold text-slate-900">
+                  {editingLeaveId ? '근태 내역 수정' : '근태 입력란'}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  {editingLeaveId
+                    ? '날짜·유형·팀원·메모를 수정한 뒤 저장 버튼을 누르세요.'
+                    : '연차·반차·대체휴무·출장·외근·교육 등 팀원 근태를 등록합니다.'}
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-base font-bold text-slate-900">휴가 입력란</h2>
-              <p className="text-xs text-slate-500">
-                팀원 휴가를 입력하면 해당 팀의 가용 인원을 계산해 자동 재배정에 반영합니다.
-              </p>
-            </div>
+            {editingLeaveId && (
+              <button
+                type="button"
+                onClick={handleCancelEditLeave}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-bold text-slate-500 hover:bg-slate-100"
+              >
+                <X className="h-3 w-3" /> 취소
+              </button>
+            )}
           </div>
 
           <div className="space-y-3.5">
@@ -323,7 +386,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
 
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div>
-                <label className="mb-1 block text-xs font-semibold text-slate-700">휴가 유형</label>
+                <label className="mb-1 block text-xs font-semibold text-slate-700">근태 유형</label>
                 <select
                   value={leaveType}
                   onChange={(e) => setLeaveType(e.target.value as LeaveType)}
@@ -342,41 +405,45 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
                   type="text"
                   value={note}
                   onChange={(e) => setNote(e.target.value)}
-                  placeholder="예: 개인 연차, 출장"
+                  placeholder="예: 연차, 본사 출장, 외근"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
                 />
               </div>
             </div>
 
-            <div className="flex flex-col gap-2 pt-1 sm:flex-row">
+            <div className="flex items-center gap-2 pt-1">
+              {editingLeaveId && (
+                <button
+                  type="button"
+                  onClick={handleCancelEditLeave}
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  취소
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => handleSubmitLeave(false)}
+                onClick={handleSubmitLeave}
                 disabled={!effectiveMemberId}
-                className="flex-1 rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-40"
+                className={`flex-1 rounded-xl px-4 py-2.5 text-xs font-bold text-white shadow-sm disabled:opacity-40 ${
+                  editingLeaveId
+                    ? 'bg-blue-600 hover:bg-blue-700'
+                    : 'bg-slate-900 hover:bg-slate-800'
+                }`}
               >
-                휴가만 등록
-              </button>
-              <button
-                type="button"
-                onClick={() => handleSubmitLeave(true)}
-                disabled={!effectiveMemberId}
-                className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-blue-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-blue-700 disabled:opacity-40"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                등록 + 즉시 재배정
+                {editingLeaveId ? '근태 수정 저장' : '근태 등록'}
               </button>
             </div>
           </div>
         </div>
 
-        {/* Registered Leaves List */}
+        {/* Registered Attendance List */}
         <div className="flex flex-col rounded-2xl border border-slate-200 bg-white p-4 shadow-sm sm:p-5 lg:col-span-7">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <UserMinus className="h-4 w-4 text-amber-600" />
               <h3 className="text-base font-bold text-slate-900">
-                등록된 휴가 현황 ({filteredLeaves.length}건)
+                등록된 근태 현황 ({filteredLeaves.length}건)
               </h3>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -392,23 +459,15 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
                   </option>
                 ))}
               </select>
-              <button
-                type="button"
-                onClick={onReassignWithLeaves}
-                className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-amber-600"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                휴가 반영 전체 재배정
-              </button>
             </div>
           </div>
 
           {filteredLeaves.length === 0 ? (
             <div className="flex flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-slate-200 bg-slate-50/70 py-10 text-center">
               <UserMinus className="mb-2 h-8 w-8 text-slate-300" />
-              <p className="text-sm font-semibold text-slate-500">등록된 휴가가 없습니다.</p>
+              <p className="text-sm font-semibold text-slate-500">등록된 근태가 없습니다.</p>
               <p className="mt-0.5 text-xs text-slate-400">
-                왼쪽 휴가 입력란에서 팀원 휴가를 등록해 보세요.
+                왼쪽 근태 입력란에서 팀원 근태를 등록해 보세요.
               </p>
             </div>
           ) : (
@@ -420,7 +479,11 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
                 return (
                   <div
                     key={lv.id}
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5"
+                    className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 transition ${
+                      editingLeaveId === lv.id
+                        ? 'border-blue-400 bg-blue-50/60'
+                        : 'border-slate-200 bg-slate-50/60 hover:bg-slate-100/60'
+                    }`}
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`rounded px-2 py-0.5 text-[11px] font-bold ${pal.badge}`}>
@@ -444,9 +507,20 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => onDeleteLeave(lv.id, false)}
+                        onClick={() => handleStartEditLeave(lv)}
+                        className="rounded-lg p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-600"
+                        title="근태 수정"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (editingLeaveId === lv.id) setEditingLeaveId(null);
+                          onDeleteLeave(lv.id);
+                        }}
                         className="rounded-lg p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                        title="휴가 삭제"
+                        title="근태 삭제"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -612,7 +686,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
           <div>
             <h2 className="text-base font-bold text-slate-900">과정별 최소 필요 인원 및 배정 규칙</h2>
             <p className="text-xs text-slate-500">
-              휴가로 팀 출근 인원이 아래 기준 미만으로 내려가면 자동 배정에서 제외(또는 대체 팀 지정)됩니다.
+              근태로 팀 출근 인원이 아래 기준 미만으로 내려가면 자동 배정에서 제외(또는 대체 팀 지정)됩니다.
             </p>
           </div>
         </div>
@@ -690,7 +764,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
               }
               className="h-4 w-4 rounded border-slate-300 text-blue-600"
             />
-            반차도 결원(휴가)으로 계산
+            반차도 결원(근태)으로 계산
           </label>
           <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50/40 px-3 py-2.5 text-xs font-bold text-rose-900 hover:bg-rose-50">
             <input
@@ -707,23 +781,13 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
 
         {/* Disliked Courses Selection */}
         <div className="mt-3 rounded-xl border border-rose-200/80 bg-rose-50/40 p-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-xs font-extrabold text-rose-900">
-                기피 교육 대상 과정 선택 (자동배정 시 팀별 균등 분배 및 연속 배정 방지)
-              </div>
-              <p className="text-[11px] text-rose-700/80">
-                기본적으로 <strong>법정</strong>과 <strong>일기(일반기본)</strong>가 지정되어 있습니다. 필요에 따라 과정을 추가/해제한 뒤 재배정을 누르세요.
-              </p>
+          <div>
+            <div className="text-xs font-extrabold text-rose-900">
+              기피 교육 대상 과정 선택 (자동배정 시 팀별 균등 분배 및 연속 배정 방지)
             </div>
-            <button
-              type="button"
-              onClick={onReassignWithLeaves}
-              className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-rose-700"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              기피 과정 반영해 재배정
-            </button>
+            <p className="text-[11px] text-rose-700/80">
+              기본적으로 <strong>법정</strong>과 <strong>일기(일반기본)</strong>가 지정되어 있습니다. 변경 후 필요 시 상단의 &lsquo;근태·규칙 반영 재배정&rsquo; 버튼을 눌러주세요.
+            </p>
           </div>
           <div className="mt-2.5 flex flex-wrap gap-1.5">
             {COURSE_CATEGORIES.map((cat) => {

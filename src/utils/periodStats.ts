@@ -1,6 +1,25 @@
-import { Cohort, CourseCategory, Team } from '../types/schedule';
+import {
+  ALL_LEGAL_SUBTYPES,
+  classifyLegalSubType,
+  Cohort,
+  CourseCategory,
+  LegalSubType,
+  Team,
+} from '../types/schedule';
 
 export type PeriodMode = 'cutoff' | 'range';
+
+export interface LegalSubTypeStat {
+  subType: LegalSubType;
+  periodDays: number;
+  annualDays: number;
+  progressPct: number;
+  periodTrainees: number;
+  annualTrainees: number;
+  completedCohorts: number;
+  activeCohorts: number;
+  annualCohorts: number;
+}
 
 export interface CategoryPeriodStat {
   category: CourseCategory;
@@ -27,6 +46,7 @@ export interface TeamPeriodStat {
   soloTaxiDays: number;
   weekendDays: number;
   beopjeongDays: number;
+  beopjeongBreakdown: Record<LegalSubType, number>;
   ilgiDays: number;
   dislikedDays: number;
   otherShortDays: number;
@@ -52,6 +72,7 @@ export interface PeriodProgressSummary {
   traineesProgressPct: number;
   cohortsProgressPct: number;
   byCategory: CategoryPeriodStat[];
+  legalBreakdown: LegalSubTypeStat[];
   byTeam: TeamPeriodStat[];
 }
 
@@ -102,6 +123,29 @@ export function computePeriodProgress(
     return cur;
   };
 
+  const legalMap = new Map<LegalSubType, LegalSubTypeStat>();
+  for (const sub of ALL_LEGAL_SUBTYPES) {
+    legalMap.set(sub, {
+      subType: sub,
+      periodDays: 0,
+      annualDays: 0,
+      progressPct: 0,
+      periodTrainees: 0,
+      annualTrainees: 0,
+      completedCohorts: 0,
+      activeCohorts: 0,
+      annualCohorts: 0,
+    });
+  }
+
+  const createEmptyLegalRec = (): Record<LegalSubType, number> => ({
+    택시: 0,
+    화물: 0,
+    '택시+화물': 0,
+    버스: 0,
+    미지정: 0,
+  });
+
   const teamStatMap = new Map<string, TeamPeriodStat>();
   const teamBusCohortSets = new Map<string, Set<string>>();
   for (const t of teams) {
@@ -118,6 +162,7 @@ export function computePeriodProgress(
       soloTaxiDays: 0,
       weekendDays: 0,
       beopjeongDays: 0,
+      beopjeongBreakdown: createEmptyLegalRec(),
       ilgiDays: 0,
       dislikedDays: 0,
       otherShortDays: 0,
@@ -146,6 +191,14 @@ export function computePeriodProgress(
     catStat.annualTrainees += c.trainees * len;
     catStat.annualCohorts += 1;
 
+    const legalSub = c.category === '법정' ? classifyLegalSubType(c.label) : null;
+    if (legalSub) {
+      const ls = legalMap.get(legalSub)!;
+      ls.annualDays += len;
+      ls.annualTrainees += c.trainees * len;
+      ls.annualCohorts += 1;
+    }
+
     if (inCount > 0) {
       touchedCohorts += 1;
       periodDays += inCount;
@@ -154,21 +207,31 @@ export function computePeriodProgress(
       catStat.periodDays += inCount;
       catStat.periodTrainees += c.trainees * inCount;
 
+      if (legalSub) {
+        const ls = legalMap.get(legalSub)!;
+        ls.periodDays += inCount;
+        ls.periodTrainees += c.trainees * inCount;
+      }
+
       if (mode === 'cutoff') {
         if (lastDate <= safeEnd) {
           completedCohorts += 1;
           catStat.completedCohorts += 1;
+          if (legalSub) legalMap.get(legalSub)!.completedCohorts += 1;
         } else if (firstDate <= safeEnd) {
           inProgressCohorts += 1;
           catStat.activeCohorts += 1;
+          if (legalSub) legalMap.get(legalSub)!.activeCohorts += 1;
         }
       } else {
         if (firstDate >= safeStart && lastDate <= safeEnd) {
           completedCohorts += 1;
           catStat.completedCohorts += 1;
+          if (legalSub) legalMap.get(legalSub)!.completedCohorts += 1;
         } else {
           inProgressCohorts += 1;
           catStat.activeCohorts += 1;
+          if (legalSub) legalMap.get(legalSub)!.activeCohorts += 1;
         }
       }
     }
@@ -195,7 +258,12 @@ export function computePeriodProgress(
         } else if (c.category !== '법정' && c.category !== '일기') {
           ts.otherShortDays += 1;
         }
-        if (c.category === '법정') ts.beopjeongDays += 1;
+        if (c.category === '법정') {
+          ts.beopjeongDays += 1;
+          if (legalSub) {
+            ts.beopjeongBreakdown[legalSub] = (ts.beopjeongBreakdown[legalSub] ?? 0) + 1;
+          }
+        }
         if (c.category === '일기') ts.ilgiDays += 1;
         if (dislikedSet.has(c.category)) ts.dislikedDays += 1;
       }
@@ -208,6 +276,14 @@ export function computePeriodProgress(
       progressPct: pct(item.periodDays, item.annualDays),
     }))
     .sort((a, b) => b.annualDays - a.annualDays);
+
+  const legalBreakdown = ALL_LEGAL_SUBTYPES.map((sub) => {
+    const item = legalMap.get(sub)!;
+    return {
+      ...item,
+      progressPct: pct(item.periodDays, item.annualDays),
+    };
+  }).filter((x) => x.annualDays > 0 || x.subType !== '미지정');
 
   const totalAssignedPeriodDays = Array.from(teamStatMap.values()).reduce(
     (s, t) => s + t.periodDays,
@@ -246,6 +322,7 @@ export function computePeriodProgress(
     traineesProgressPct: pct(periodTrainees, annualTotalTrainees),
     cohortsProgressPct: pct(completedCohorts, annualTotalCohorts),
     byCategory,
+    legalBreakdown,
     byTeam,
   };
 }

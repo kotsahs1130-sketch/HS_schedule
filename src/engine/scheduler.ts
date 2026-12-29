@@ -1,9 +1,12 @@
 import {
+  ALL_LEGAL_SUBTYPES,
+  classifyLegalSubType,
   Cohort,
   ConflictItem,
   COURSE_CATEGORIES,
   CourseCategory,
   LeaveEntry,
+  LegalSubType,
   RoomId,
   ROOMS,
   ScheduleSettings,
@@ -25,6 +28,12 @@ export function getDislikedCategories(settings: ScheduleSettings): CourseCategor
 function createEmptyCategoryRecord(): Record<CourseCategory, number> {
   const rec = {} as Record<CourseCategory, number>;
   for (const cat of COURSE_CATEGORIES) rec[cat] = 0;
+  return rec;
+}
+
+function createEmptyLegalRecord(): Record<LegalSubType, number> {
+  const rec = {} as Record<LegalSubType, number>;
+  for (const sub of ALL_LEGAL_SUBTYPES) rec[sub] = 0;
   return rec;
 }
 
@@ -815,6 +824,7 @@ export function analyzeSchedule(
       weekendCohorts: 0,
       weekendDays: 0,
       beopjeongDays: 0,
+      beopjeongBreakdown: createEmptyLegalRecord(),
       ilgiDays: 0,
       dislikedDays: 0,
       dislikedCohorts: 0,
@@ -901,7 +911,11 @@ export function analyzeSchedule(
             st.otherShortDays += 1;
           }
         }
-        if (c.category === '법정') st.beopjeongDays += 1;
+        if (c.category === '법정') {
+          st.beopjeongDays += 1;
+          const sub = classifyLegalSubType(c.label);
+          st.beopjeongBreakdown[sub] = (st.beopjeongBreakdown[sub] ?? 0) + 1;
+        }
         if (c.category === '일기') st.ilgiDays += 1;
         if (dislikedSet.has(c.category)) st.dislikedDays += 1;
 
@@ -917,7 +931,7 @@ export function analyzeSchedule(
             cohortLabel: `${c.category} ${c.label}`.trim(),
             teamId: effTeamId,
             message: `${d} ${team.name} 가용 인원 부족 (${av.available}명 / 최소 ${reqStaff}명 필요${
-              av.absentNames.length > 0 ? `, 휴가: ${av.absentNames.join(', ')}` : ''
+              av.absentNames.length > 0 ? `, 근태: ${av.absentNames.join(', ')}` : ''
             })`,
           });
         }

@@ -42,12 +42,18 @@ export function formatShortLeaveTag(type: LeaveType, note?: string): string {
       return '오전반';
     case '반차(오후)':
       return '오후반';
+    case '대체휴무':
+      return '대휴';
     case '공가/출장':
       return '출장';
+    case '외근':
+      return '외근';
+    case '교육/훈련':
+      return '교육';
     case '병가':
       return '병가';
     default:
-      return '휴';
+      return '기타';
   }
 }
 
@@ -326,6 +332,139 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
 
   const isTight = isFullscreen || weeks.length >= 6;
 
+  const toolbarBar = (
+    <div
+      className={`flex shrink-0 flex-wrap items-center justify-between gap-1.5 bg-slate-100/95 px-2.5 ${
+        isFullscreen
+          ? 'border-t-2 border-slate-800 py-1.5'
+          : 'border-b-2 border-slate-800 py-1.5'
+      }`}
+    >
+      <div className="flex flex-wrap items-center gap-1.5">
+        {isFullscreen && (
+          <div className="no-print flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => onSelectMonth(selectedMonth === 1 ? 12 : selectedMonth - 1)}
+              className="rounded border border-slate-300 bg-white p-0.5 hover:bg-slate-100"
+              title="이전 달"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onSelectMonth(selectedMonth === 12 ? 1 : selectedMonth + 1)}
+              className="rounded border border-slate-300 bg-white p-0.5 hover:bg-slate-100"
+              title="다음 달"
+            >
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+        <h2
+          className={`font-black tracking-tight text-slate-900 ${
+            isFullscreen ? 'text-sm sm:text-base' : 'text-base sm:text-lg'
+          }`}
+        >
+          {year}년 {selectedMonth}월 일정표
+        </h2>
+        {isFullscreen ? (
+          <div className="no-print ml-1 hidden items-center gap-0.5 lg:flex">
+            {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+              <button
+                key={m}
+                type="button"
+                onClick={() => onSelectMonth(m)}
+                className={`rounded px-1.5 py-0.5 text-[10px] font-bold transition ${
+                  m === selectedMonth
+                    ? 'bg-slate-900 text-white'
+                    : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-200'
+                }`}
+              >
+                {m}월
+              </button>
+            ))}
+          </div>
+        ) : (
+          <span className="hidden rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-500 ring-1 ring-slate-200 sm:inline">
+            칸 클릭: 일정 수정 · 날짜 클릭: 날짜 옆 메모 · 우측 클릭: 근태 입력
+          </span>
+        )}
+      </div>
+
+      <div className="no-print flex flex-wrap items-center gap-1">
+        {/* Font Size Control (A- / size / A+) */}
+        <div className="inline-flex items-center overflow-hidden rounded-md border border-slate-300 bg-white">
+          <button
+            type="button"
+            onClick={() => stepFontScale(-1)}
+            disabled={fontScale === 'sm'}
+            className="px-1.5 py-0.5 text-[11px] font-extrabold text-slate-700 hover:bg-slate-100 disabled:opacity-35"
+            title="글씨 작게"
+          >
+            A-
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const idx = FONT_SCALE_ORDER.indexOf(fontScale);
+              updateFontScale(FONT_SCALE_ORDER[(idx + 1) % FONT_SCALE_ORDER.length]);
+            }}
+            className="border-x border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+            title="클릭하여 글씨 크기 순환 (작게/보통/크게/특대)"
+          >
+            글씨:{fs.label}
+          </button>
+          <button
+            type="button"
+            onClick={() => stepFontScale(1)}
+            disabled={fontScale === 'xl'}
+            className="px-1.5 py-0.5 text-[11px] font-extrabold text-slate-700 hover:bg-slate-100 disabled:opacity-35"
+            title="글씨 크게"
+          >
+            A+
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShortLeaveNames(!shortLeaveNames)}
+          className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+          title="우측 근태 표기 방식 전환"
+        >
+          근태: {shortLeaveNames ? '간략' : '전체'}
+        </button>
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
+        >
+          <Printer className="h-3 w-3" />
+          인쇄
+        </button>
+        <button
+          type="button"
+          onClick={onToggleFullscreen}
+          className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold transition ${
+            isFullscreen
+              ? 'bg-slate-900 text-white hover:bg-slate-800'
+              : 'border border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100'
+          }`}
+        >
+          {isFullscreen ? (
+            <>
+              <Minimize2 className="h-3 w-3" /> 전체화면 닫기
+            </>
+          ) : (
+            <>
+              <Maximize2 className="h-3 w-3" /> 모니터 전체화면
+            </>
+          )}
+        </button>
+      </div>
+    </div>
+  );
+
   const sheetContent = (
     <div
       className={`flex flex-col bg-white ${
@@ -334,135 +473,8 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
           : 'overflow-hidden rounded-2xl border border-slate-300 shadow-sm'
       }`}
     >
-      {/* Sheet Top Header (Photo Title Bar + Quick Controls) */}
-      <div
-        className={`flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b-2 border-slate-800 bg-slate-100/90 px-2.5 ${
-          isFullscreen ? 'py-1' : 'py-1.5'
-        }`}
-      >
-        <div className="flex flex-wrap items-center gap-1.5">
-          {isFullscreen && (
-            <div className="no-print flex items-center gap-0.5">
-              <button
-                type="button"
-                onClick={() => onSelectMonth(selectedMonth === 1 ? 12 : selectedMonth - 1)}
-                className="rounded border border-slate-300 bg-white p-0.5 hover:bg-slate-100"
-                title="이전 달"
-              >
-                <ChevronLeft className="h-3.5 w-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => onSelectMonth(selectedMonth === 12 ? 1 : selectedMonth + 1)}
-                className="rounded border border-slate-300 bg-white p-0.5 hover:bg-slate-100"
-                title="다음 달"
-              >
-                <ChevronRight className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          )}
-          <h2
-            className={`font-black tracking-tight text-slate-900 ${
-              isFullscreen ? 'text-sm sm:text-base' : 'text-base sm:text-lg'
-            }`}
-          >
-            {year}년 {selectedMonth}월 일정표
-          </h2>
-          {isFullscreen ? (
-            <div className="no-print ml-1 hidden items-center gap-0.5 lg:flex">
-              {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
-                <button
-                  key={m}
-                  type="button"
-                  onClick={() => onSelectMonth(m)}
-                  className={`rounded px-1.5 py-0.5 text-[10px] font-bold transition ${
-                    m === selectedMonth
-                      ? 'bg-slate-900 text-white'
-                      : 'bg-white text-slate-600 ring-1 ring-slate-200 hover:bg-slate-200'
-                  }`}
-                >
-                  {m}월
-                </button>
-              ))}
-            </div>
-          ) : (
-            <span className="hidden rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-500 ring-1 ring-slate-200 sm:inline">
-              칸 클릭: 일정 수정 · 날짜 클릭: 날짜 옆 메모 · 우측 클릭: 휴가 입력
-            </span>
-          )}
-        </div>
-
-        <div className="no-print flex flex-wrap items-center gap-1">
-          {/* Font Size Control (A- / size / A+) */}
-          <div className="inline-flex items-center overflow-hidden rounded-md border border-slate-300 bg-white">
-            <button
-              type="button"
-              onClick={() => stepFontScale(-1)}
-              disabled={fontScale === 'sm'}
-              className="px-1.5 py-0.5 text-[11px] font-extrabold text-slate-700 hover:bg-slate-100 disabled:opacity-35"
-              title="글씨 작게"
-            >
-              A-
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                const idx = FONT_SCALE_ORDER.indexOf(fontScale);
-                updateFontScale(FONT_SCALE_ORDER[(idx + 1) % FONT_SCALE_ORDER.length]);
-              }}
-              className="border-x border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-              title="클릭하여 글씨 크기 순환 (작게/보통/크게/특대)"
-            >
-              글씨:{fs.label}
-            </button>
-            <button
-              type="button"
-              onClick={() => stepFontScale(1)}
-              disabled={fontScale === 'xl'}
-              className="px-1.5 py-0.5 text-[11px] font-extrabold text-slate-700 hover:bg-slate-100 disabled:opacity-35"
-              title="글씨 크게"
-            >
-              A+
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setShortLeaveNames(!shortLeaveNames)}
-            className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
-            title="우측 휴가자 표기 방식 전환"
-          >
-            휴가: {shortLeaveNames ? '간략' : '전체'}
-          </button>
-          <button
-            type="button"
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50"
-          >
-            <Printer className="h-3 w-3" />
-            인쇄
-          </button>
-          <button
-            type="button"
-            onClick={onToggleFullscreen}
-            className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-bold transition ${
-              isFullscreen
-                ? 'bg-slate-900 text-white hover:bg-slate-800'
-                : 'border border-blue-300 bg-blue-50 text-blue-800 hover:bg-blue-100'
-            }`}
-          >
-            {isFullscreen ? (
-              <>
-                <Minimize2 className="h-3 w-3" /> 전체화면 닫기
-              </>
-            ) : (
-              <>
-                <Maximize2 className="h-3 w-3" /> 모니터 전체화면
-              </>
-            )}
-          </button>
-        </div>
-      </div>
+      {/* Normal mode: toolbar at top */}
+      {!isFullscreen && toolbarBar}
 
       {/* Main Single-Screen Table: fills exact 100% height in fullscreen so all 5 weeks ALWAYS fit! */}
       <div
@@ -516,7 +528,7 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                 rowSpan={2}
                 className="bg-amber-50/90 px-1.5 py-0.5 text-center font-extrabold text-slate-950"
               >
-                휴가 및 특이사항
+                근태 및 특이사항
               </th>
             </tr>
             <tr className={`border-b-2 border-slate-800 bg-slate-100 font-bold text-slate-700 ${fs.subTh}`}>
@@ -641,12 +653,12 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                       );
                     })}
 
-                    {/* Rightmost Merged "휴가 및 특이사항" Column for this entire Week */}
+                    {/* Rightmost Merged "근태 및 특이사항" Column for this entire Week */}
                     <td
                       rowSpan={rightColSpan}
                       onClick={() => onOpenWeekLeaveMemo(week, `${selectedMonth}월 ${wIdx + 1}주차`)}
                       className="group/lv cursor-pointer border-b-2 border-slate-800 bg-amber-50/30 px-1.5 py-0.5 align-middle transition hover:bg-amber-50"
-                      title="클릭하여 이 주 휴가 추가 및 특이사항 메모 수정"
+                      title="클릭하여 이 주 근태 입력/수정 및 특이사항 메모 관리"
                     >
                       <div className="relative flex h-full flex-col justify-center gap-0.5">
                         <div className={isTight ? 'space-y-0' : 'space-y-0.5'}>
@@ -913,6 +925,9 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
           </tbody>
         </table>
       </div>
+
+      {/* Fullscreen mode: toolbar pinned to the bottom for easy wallboard reach */}
+      {isFullscreen && toolbarBar}
     </div>
   );
 

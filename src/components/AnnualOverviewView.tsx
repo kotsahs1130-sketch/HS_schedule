@@ -391,44 +391,81 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {periodStats.byCategory.map((row) => (
-                    <tr key={row.category} className="hover:bg-slate-50">
-                      <td className="px-2.5 py-1.5">
-                        <span
-                          className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-extrabold ${getCategoryChipStyle(
-                            row.category,
-                          )}`}
-                        >
-                          {row.category}
-                        </span>
-                      </td>
-                      <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-slate-800">
-                        <strong>{row.periodDays}</strong>
-                        <span className="text-slate-400"> / {row.annualDays}</span>
-                      </td>
-                      <td className="px-2 py-1.5">
-                        <div className="flex items-center justify-center gap-1.5">
-                          <div className="h-1.5 w-14 overflow-hidden rounded-full bg-slate-200">
-                            <div
-                              className="h-full rounded-full bg-blue-600"
-                              style={{ width: `${Math.min(100, row.progressPct)}%` }}
-                            />
-                          </div>
-                          <span className="w-10 text-right text-[11px] font-bold tabular-nums text-blue-700">
-                            {row.progressPct}%
+                    <React.Fragment key={row.category}>
+                      <tr className="hover:bg-slate-50">
+                        <td className="px-2.5 py-1.5">
+                          <span
+                            className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-extrabold ${getCategoryChipStyle(
+                              row.category,
+                            )}`}
+                          >
+                            {row.category}
                           </span>
-                        </div>
-                      </td>
-                      <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-slate-700">
-                        {row.periodTrainees.toLocaleString()}
-                      </td>
-                      <td className="px-2.5 py-1.5 text-right tabular-nums text-slate-600">
-                        {row.completedCohorts}
-                        {row.activeCohorts > 0 && (
-                          <span className="text-[10px] text-indigo-600">+{row.activeCohorts}</span>
-                        )}
-                        <span className="text-slate-400">/{row.annualCohorts}</span>
-                      </td>
-                    </tr>
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-slate-800">
+                          <strong>{row.periodDays}</strong>
+                          <span className="text-slate-400"> / {row.annualDays}</span>
+                        </td>
+                        <td className="px-2 py-1.5">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <div className="h-1.5 w-14 overflow-hidden rounded-full bg-slate-200">
+                              <div
+                                className="h-full rounded-full bg-blue-600"
+                                style={{ width: `${Math.min(100, row.progressPct)}%` }}
+                              />
+                            </div>
+                            <span className="w-10 text-right text-[11px] font-bold tabular-nums text-blue-700">
+                              {row.progressPct}%
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-slate-700">
+                          {row.periodTrainees.toLocaleString()}
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right tabular-nums text-slate-600">
+                          {row.completedCohorts}
+                          {row.activeCohorts > 0 && (
+                            <span className="text-[10px] text-indigo-600">+{row.activeCohorts}</span>
+                          )}
+                          <span className="text-slate-400">/{row.annualCohorts}</span>
+                        </td>
+                      </tr>
+                      {row.category === '법정' &&
+                        periodStats.legalBreakdown.map((sub) => (
+                          <tr key={`legal-${sub.subType}`} className="bg-rose-50/35 hover:bg-rose-50/70">
+                            <td className="py-1 pr-2 pl-5 text-[11px] font-bold text-rose-800">
+                              └ 법정({sub.subType})
+                            </td>
+                            <td className="px-2 py-1 text-right text-[11px] tabular-nums text-rose-900">
+                              <strong>{sub.periodDays}</strong>
+                              <span className="text-slate-400"> / {sub.annualDays}</span>
+                            </td>
+                            <td className="px-2 py-1">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <div className="h-1.5 w-14 overflow-hidden rounded-full bg-rose-100">
+                                  <div
+                                    className="h-full rounded-full bg-rose-500"
+                                    style={{ width: `${Math.min(100, sub.progressPct)}%` }}
+                                  />
+                                </div>
+                                <span className="w-10 text-right text-[10px] font-bold tabular-nums text-rose-700">
+                                  {sub.progressPct}%
+                                </span>
+                              </div>
+                            </td>
+                            <td className="px-2 py-1 text-right text-[11px] tabular-nums text-slate-600">
+                              {sub.periodTrainees.toLocaleString()}
+                            </td>
+                            <td className="px-2.5 py-1 text-right text-[11px] tabular-nums text-slate-500">
+                              {sub.completedCohorts}
+                              {sub.activeCohorts > 0 && (
+                                <span className="text-[10px] text-indigo-600">+{sub.activeCohorts}</span>
+                              )}
+                              <span className="text-slate-400">/{sub.annualCohorts}</span>
+                            </td>
+                          </tr>
+                        ))}
+                    </React.Fragment>
                   ))}
                 </tbody>
               </table>
@@ -606,10 +643,10 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
             <button
               type="button"
               onClick={onAutoAssignAll}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700"
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-bold text-amber-900 hover:bg-amber-100"
             >
-              <Sparkles className="h-3.5 w-3.5" />
-              전체 재최적화
+              <Sparkles className="h-3 w-3" />
+              전체 재배정
             </button>
             <button
               type="button"
@@ -789,6 +826,56 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
             </table>
           </div>
         </div>
+        {/* Granular Legal Education Breakdown per Team */}
+        <div className="mt-4 overflow-hidden rounded-xl border border-rose-200/80">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-rose-200/80 bg-rose-50/70 px-3.5 py-2">
+            <span className="text-xs font-extrabold text-rose-900">
+              {year}년 팀별 법정교육 세부 분포 (택시 · 화물 · 택시+화물 · 버스)
+            </span>
+            <span className="text-[11px] font-medium text-rose-700">
+              일정 수정 시 법정 세부 구분을 지정하면 자동으로 집계됩니다.
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[540px] border-collapse text-center text-xs">
+              <thead>
+                <tr className="border-b border-rose-100 bg-white text-[11px] text-slate-600">
+                  <th className="px-3 py-1.5 text-left font-bold">팀</th>
+                  <th className="px-2 py-1.5 font-bold text-rose-700">법정(택시)</th>
+                  <th className="px-2 py-1.5 font-bold text-rose-700">법정(화물)</th>
+                  <th className="px-2 py-1.5 font-bold text-rose-700">법정(택시+화물)</th>
+                  <th className="px-2 py-1.5 font-bold text-rose-700">법정(버스)</th>
+                  <th className="px-2 py-1.5 font-bold text-slate-500">미지정</th>
+                  <th className="px-3 py-1.5 font-extrabold text-rose-900 bg-rose-50/60">법정 합계</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 bg-white">
+                {stats.map((st) => {
+                  const team = teamMap.get(st.teamId);
+                  const pal = getTeamPalette(team?.color);
+                  const b = st.beopjeongBreakdown;
+                  return (
+                    <tr key={`leg-${st.teamId}`} className="hover:bg-rose-50/30">
+                      <td className="px-3 py-1.5 text-left">
+                        <span className={`inline-block rounded px-2 py-0.5 text-xs font-bold ${pal.badge}`}>
+                          {st.teamName}
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5 font-semibold tabular-nums text-slate-800">{b['택시'] ?? 0}일</td>
+                      <td className="px-2 py-1.5 font-semibold tabular-nums text-slate-800">{b['화물'] ?? 0}일</td>
+                      <td className="px-2 py-1.5 font-semibold tabular-nums text-slate-800">{b['택시+화물'] ?? 0}일</td>
+                      <td className="px-2 py-1.5 font-semibold tabular-nums text-slate-800">{b['버스'] ?? 0}일</td>
+                      <td className="px-2 py-1.5 tabular-nums text-slate-400">{b['미지정'] ?? 0}일</td>
+                      <td className="px-3 py-1.5 font-extrabold tabular-nums text-rose-900 bg-rose-50/40">
+                        {st.beopjeongDays}일
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
 
       {/* 1~12 Month x Team Workload Heatmap Matrix */}
@@ -876,7 +963,7 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
           {conflicts.length === 0 ? (
             <>
               <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-              충돌 및 휴가 부족 경고 없음
+              충돌 및 근태 부족 경고 없음
             </>
           ) : (
             <>
@@ -888,7 +975,7 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
 
         {conflicts.length === 0 ? (
           <p className="rounded-xl bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
-            모든 과정이 중복 배정, 버스 연속 배정, 강의실 충돌, 휴가 인원 부족 없이 안정적으로 배정되어 있습니다.
+            모든 과정이 중복 배정, 버스 연속 배정, 강의실 충돌, 근태 인원 부족 없이 안정적으로 배정되어 있습니다.
           </p>
         ) : (
           <div className="max-h-72 space-y-2 overflow-y-auto pr-1">

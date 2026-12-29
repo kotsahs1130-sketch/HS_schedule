@@ -46,9 +46,57 @@ export interface Team {
   members: TeamMember[];
 }
 
-export type LeaveType = '연차' | '반차(오전)' | '반차(오후)' | '공가/출장' | '병가' | '기타';
+export type LegalSubType = '택시' | '화물' | '택시+화물' | '버스' | '미지정';
 
-export const LEAVE_TYPES: LeaveType[] = ['연차', '반차(오전)', '반차(오후)', '공가/출장', '병가', '기타'];
+export const LEGAL_SUBTYPES: Exclude<LegalSubType, '미지정'>[] = [
+  '택시',
+  '화물',
+  '택시+화물',
+  '버스',
+];
+
+export const ALL_LEGAL_SUBTYPES: LegalSubType[] = [
+  '택시',
+  '화물',
+  '택시+화물',
+  '버스',
+  '미지정',
+];
+
+export function classifyLegalSubType(label: string): LegalSubType {
+  const s = (label || '').replace(/\s+/g, '');
+  const hasTaxi = s.includes('택시');
+  const hasCargo = s.includes('화물');
+  const hasBus = s.includes('버스');
+  if (hasTaxi && hasCargo) return '택시+화물';
+  if (hasTaxi) return '택시';
+  if (hasCargo) return '화물';
+  if (hasBus) return '버스';
+  return '미지정';
+}
+
+export type LeaveType =
+  | '연차'
+  | '반차(오전)'
+  | '반차(오후)'
+  | '대체휴무'
+  | '공가/출장'
+  | '외근'
+  | '교육/훈련'
+  | '병가'
+  | '기타';
+
+export const LEAVE_TYPES: LeaveType[] = [
+  '연차',
+  '반차(오전)',
+  '반차(오후)',
+  '대체휴무',
+  '공가/출장',
+  '외근',
+  '교육/훈련',
+  '병가',
+  '기타',
+];
 
 export interface LeaveEntry {
   id: string;
@@ -137,6 +185,7 @@ export interface TeamFairnessStats {
   weekendCohorts: number;
   weekendDays: number;
   beopjeongDays: number;
+  beopjeongBreakdown: Record<LegalSubType, number>;
   ilgiDays: number;
   dislikedDays: number;
   dislikedCohorts: number;

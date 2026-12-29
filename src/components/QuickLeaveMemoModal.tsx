@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { CalendarPlus, FileText, RefreshCw, Trash2, UserMinus, X } from 'lucide-react';
+import { CalendarPlus, FileText, Pencil, Trash2, UserMinus, X } from 'lucide-react';
 import {
   LEAVE_TYPES,
   LeaveEntry,
@@ -18,8 +18,9 @@ interface QuickLeaveMemoModalProps {
   weeklyNote: string;
   dailyNotes: Record<string, string>;
   onClose: () => void;
-  onAddLeave: (leave: LeaveEntry, reassignAfter: boolean) => void;
-  onDeleteLeave: (leaveId: string, reassignAfter: boolean) => void;
+  onAddLeave: (leave: LeaveEntry) => void;
+  onUpdateLeave: (leave: LeaveEntry) => void;
+  onDeleteLeave: (leaveId: string) => void;
   onSaveNotes: (weekMonday: string, weeklyNote: string, updatedDailyNotes: Record<string, string>) => void;
 }
 
@@ -32,9 +33,11 @@ export const QuickLeaveMemoModal: React.FC<QuickLeaveMemoModalProps> = ({
   dailyNotes,
   onClose,
   onAddLeave,
+  onUpdateLeave,
   onDeleteLeave,
   onSaveNotes,
 }) => {
+  const [editingLeaveId, setEditingLeaveId] = useState<string | null>(null);
   const [selectedTeamId, setSelectedTeamId] = useState(teams[0]?.id ?? '');
   const selectedTeam = useMemo(
     () => teams.find((t) => t.id === selectedTeamId) ?? teams[0],
@@ -72,25 +75,39 @@ export const QuickLeaveMemoModal: React.FC<QuickLeaveMemoModalProps> = ({
       .sort((a, b) => a.startDate.localeCompare(b.startDate));
   }, [leaves, week]);
 
-  const handleQuickAddLeave = (reassignAfter: boolean) => {
+  const handleStartEdit = (lv: LeaveEntry) => {
+    setEditingLeaveId(lv.id);
+    setSelectedTeamId(lv.teamId);
+    setSelectedMemberId(lv.memberId);
+    setStartDate(lv.startDate);
+    setEndDate(lv.endDate);
+    setLeaveType(lv.type);
+    setLeaveNote(lv.note ?? '');
+  };
+
+  const handleQuickSaveLeave = () => {
     if (!selectedTeam || !effectiveMemberId || !startDate) return;
     const member = activeMembers.find((m) => m.id === effectiveMemberId);
     if (!member) return;
     const finalEnd = endDate && endDate >= startDate ? endDate : startDate;
 
-    onAddLeave(
-      {
-        id: generateId('lv'),
-        teamId: selectedTeam.id,
-        memberId: member.id,
-        memberName: member.name.trim(),
-        startDate,
-        endDate: finalEnd,
-        type: leaveType,
-        note: leaveNote.trim() || undefined,
-      },
-      reassignAfter,
-    );
+    const payload: LeaveEntry = {
+      id: editingLeaveId ?? generateId('lv'),
+      teamId: selectedTeam.id,
+      memberId: member.id,
+      memberName: member.name.trim(),
+      startDate,
+      endDate: finalEnd,
+      type: leaveType,
+      note: leaveNote.trim() || undefined,
+    };
+
+    if (editingLeaveId) {
+      onUpdateLeave(payload);
+      setEditingLeaveId(null);
+    } else {
+      onAddLeave(payload);
+    }
     setLeaveNote('');
   };
 
@@ -110,7 +127,7 @@ export const QuickLeaveMemoModal: React.FC<QuickLeaveMemoModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-bold text-slate-900">
-                {monthLabel} 휴가 및 특이사항 관리
+                {monthLabel} 근태 및 특이사항 관리
               </h2>
               <p className="text-xs text-slate-500">
                 {formatShortDate(week.weekdays[0])} ~ {formatShortDate(week.weekdays[4])}
@@ -128,11 +145,29 @@ export const QuickLeaveMemoModal: React.FC<QuickLeaveMemoModalProps> = ({
 
         {/* Body */}
         <div className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
-          {/* Quick Add Leave */}
-          <div className="rounded-xl border border-amber-200 bg-amber-50/50 p-3.5">
-            <div className="mb-2.5 flex items-center gap-1.5 text-xs font-bold text-amber-900">
-              <UserMinus className="h-4 w-4 text-amber-600" />
-              이 주 휴가 빠른 입력
+          {/* Quick Add / Edit Attendance */}
+          <div
+            className={`rounded-xl border p-3.5 ${
+              editingLeaveId ? 'border-blue-300 bg-blue-50/50' : 'border-amber-200 bg-amber-50/50'
+            }`}
+          >
+            <div className="mb-2.5 flex items-center justify-between">
+              <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+                <UserMinus className="h-4 w-4 text-amber-600" />
+                {editingLeaveId ? '선택한 근태 수정 중' : '이 주 근태 빠른 입력'}
+              </div>
+              {editingLeaveId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingLeaveId(null);
+                    setLeaveNote('');
+                  }}
+                  className="text-[11px] font-bold text-slate-500 hover:text-slate-800"
+                >
+                  수정 취소
+                </button>
+              )}
             </div>
 
             <div className="grid grid-cols-2 gap-2.5">
@@ -168,34 +203,23 @@ export const QuickLeaveMemoModal: React.FC<QuickLeaveMemoModalProps> = ({
                 )}
               </select>
 
-              <select
+              <input
+                type="date"
                 value={startDate}
                 onChange={(e) => {
                   setStartDate(e.target.value);
                   if (endDate < e.target.value) setEndDate(e.target.value);
                 }}
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-              >
-                {week.allDates.map((d) => (
-                  <option key={d} value={d}>
-                    시작: {formatShortDate(d)}
-                  </option>
-                ))}
-              </select>
+              />
 
-              <select
+              <input
+                type="date"
                 value={endDate}
+                min={startDate}
                 onChange={(e) => setEndDate(e.target.value)}
                 className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-              >
-                {week.allDates
-                  .filter((d) => d >= startDate)
-                  .map((d) => (
-                    <option key={d} value={d}>
-                      종료: {formatShortDate(d)}
-                    </option>
-                  ))}
-              </select>
+              />
 
               <select
                 value={leaveType}
@@ -219,36 +243,45 @@ export const QuickLeaveMemoModal: React.FC<QuickLeaveMemoModalProps> = ({
             </div>
 
             <div className="mt-3 flex gap-2">
+              {editingLeaveId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingLeaveId(null);
+                    setLeaveNote('');
+                  }}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  취소
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => handleQuickAddLeave(false)}
+                onClick={handleQuickSaveLeave}
                 disabled={!effectiveMemberId}
-                className="flex-1 rounded-lg border border-amber-300 bg-white px-3 py-1.5 text-xs font-bold text-amber-900 hover:bg-amber-50 disabled:opacity-40"
+                className={`flex-1 rounded-lg px-3 py-1.5 text-xs font-bold text-white disabled:opacity-40 ${
+                  editingLeaveId ? 'bg-blue-600 hover:bg-blue-700' : 'bg-amber-600 hover:bg-amber-700'
+                }`}
               >
-                휴가 추가
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickAddLeave(true)}
-                disabled={!effectiveMemberId}
-                className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-blue-700 disabled:opacity-40"
-              >
-                <RefreshCw className="h-3.5 w-3.5" />
-                추가 + 이후 재배정
+                {editingLeaveId ? '근태 수정 저장' : '근태 등록'}
               </button>
             </div>
 
-            {/* Week Leaves List */}
+            {/* Week Attendance List */}
             {weekLeaves.length > 0 && (
               <div className="mt-3 space-y-1.5 border-t border-amber-200/70 pt-2.5">
-                <div className="text-[11px] font-bold text-amber-800">이 주 등록된 휴가 ({weekLeaves.length}건)</div>
+                <div className="text-[11px] font-bold text-amber-800">
+                  이 주 등록된 근태 ({weekLeaves.length}건 · 연필 클릭 시 수정)
+                </div>
                 {weekLeaves.map((lv) => {
                   const tm = teamMap.get(lv.teamId);
                   const pal = getTeamPalette(tm?.color);
                   return (
                     <div
                       key={lv.id}
-                      className="flex items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-1.5 text-xs shadow-sm"
+                      className={`flex items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-xs shadow-sm ${
+                        editingLeaveId === lv.id ? 'bg-blue-50 ring-1 ring-blue-400' : 'bg-white'
+                      }`}
                     >
                       <div className="flex flex-wrap items-center gap-1.5">
                         <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${pal.badge}`}>
@@ -263,14 +296,27 @@ export const QuickLeaveMemoModal: React.FC<QuickLeaveMemoModalProps> = ({
                           {lv.endDate !== lv.startDate && `~${formatShortDate(lv.endDate)}`}
                         </span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteLeave(lv.id, false)}
-                        className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
-                        title="삭제"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <div className="flex items-center gap-0.5">
+                        <button
+                          type="button"
+                          onClick={() => handleStartEdit(lv)}
+                          className="rounded p-1 text-slate-400 hover:bg-blue-50 hover:text-blue-600"
+                          title="수정"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (editingLeaveId === lv.id) setEditingLeaveId(null);
+                            onDeleteLeave(lv.id);
+                          }}
+                          className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-600"
+                          title="삭제"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
                   );
                 })}
@@ -287,7 +333,7 @@ export const QuickLeaveMemoModal: React.FC<QuickLeaveMemoModalProps> = ({
 
             <div>
               <label className="mb-1 block text-[11px] font-semibold text-slate-600">
-                우측 &lsquo;휴가 및 특이사항&rsquo; 칸 하단 메모
+                우측 &lsquo;근태 및 특이사항&rsquo; 칸 하단 메모
               </label>
               <textarea
                 rows={2}

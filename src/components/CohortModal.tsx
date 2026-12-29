@@ -15,6 +15,7 @@ import {
   COURSE_CATEGORIES,
   CourseCategory,
   LeaveEntry,
+  LEGAL_SUBTYPES,
   RoomId,
   ROOMS,
   ScheduleSettings,
@@ -69,7 +70,7 @@ export const CohortModal: React.FC<CohortModalProps> = ({
   const [rangeEnd, setRangeEnd] = useState(dates[dates.length - 1] ?? defaultDate);
   const [skipWeekends, setSkipWeekends] = useState(!(cohort?.isWeekend ?? false));
   const [addSingleDate, setAddSingleDate] = useState(defaultDate);
-  const [deleteRebalance, setDeleteRebalance] = useState(true);
+  const [deleteRebalance, setDeleteRebalance] = useState(false);
 
   const reqStaff = getRequiredStaff(category, settings);
 
@@ -180,6 +181,8 @@ export const CohortModal: React.FC<CohortModalProps> = ({
                     setIsMergedTaxi(false);
                   } else if (nextCat === '택양') {
                     setTrainees(32);
+                  } else if (nextCat === '법정' && (!label.trim() || label.trim() === '법정')) {
+                    setLabel('택시');
                   }
                 }}
                 className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
@@ -193,12 +196,18 @@ export const CohortModal: React.FC<CohortModalProps> = ({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-700">업체 / 기수명</label>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                {category === '법정' ? '법정 세부 구분 / 업체명' : '업체 / 기수명'}
+              </label>
               <input
                 type="text"
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
-                placeholder="예: 고용 1기, 소방청1, 12기(합반)"
+                placeholder={
+                  category === '법정'
+                    ? '예: 택시, 화물, 택시+화물, 버스'
+                    : '예: 고용 1기, 소방청1, 12기(합반)'
+                }
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
               />
             </div>
@@ -215,6 +224,34 @@ export const CohortModal: React.FC<CohortModalProps> = ({
               />
             </div>
           </div>
+
+          {/* Legal Education Sub-type Quick Picker */}
+          {category === '법정' && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50/60 px-3.5 py-2.5">
+              <div className="mb-1.5 text-[11px] font-bold text-rose-900">
+                법정교육 세부 구분 빠른 선택 (통계에 세부 항목으로 자동 집계됩니다)
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {LEGAL_SUBTYPES.map((sub) => {
+                  const active = label.trim() === sub;
+                  return (
+                    <button
+                      key={sub}
+                      type="button"
+                      onClick={() => setLabel(sub)}
+                      className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                        active
+                          ? 'bg-rose-600 text-white shadow-sm'
+                          : 'border border-rose-200 bg-white text-rose-800 hover:bg-rose-100'
+                      }`}
+                    >
+                      법정({sub})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Row 2: Room & Team & Lock */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -388,7 +425,7 @@ export const CohortModal: React.FC<CohortModalProps> = ({
             <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3.5">
               <div className="mb-2 flex items-center gap-1.5 text-xs font-bold text-amber-900">
                 <AlertTriangle className="h-4 w-4 text-amber-600" />
-                휴가로 인한 인원 부족 날짜 감지 (최소 {reqStaff}명 필요)
+                근태로 인한 인원 부족 날짜 감지 (최소 {reqStaff}명 필요)
               </div>
               <div className="space-y-2">
                 {teamDailyStatus
@@ -402,7 +439,7 @@ export const CohortModal: React.FC<CohortModalProps> = ({
                         <span className="font-bold text-slate-800">{formatShortDate(s.date)}</span>
                         <span className="ml-2 text-red-600">
                           가용 {s.available}/{s.total}명
-                          {s.absentNames.length > 0 && ` (휴가: ${s.absentNames.join(', ')})`}
+                          {s.absentNames.length > 0 && ` (근태: ${s.absentNames.join(', ')})`}
                         </span>
                       </div>
                       <div className="flex items-center gap-1.5">
@@ -486,17 +523,17 @@ export const CohortModal: React.FC<CohortModalProps> = ({
             <button
               type="button"
               onClick={() => handleSubmit(false)}
-              className="rounded-lg border border-blue-600 bg-white px-3.5 py-2 text-xs font-semibold text-blue-700 hover:bg-blue-50"
+              className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
             >
               이 일정만 저장
             </button>
             <button
               type="button"
               onClick={() => handleSubmit(true)}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-blue-700"
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-semibold text-amber-900 hover:bg-amber-100"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              저장 + 이후 일정 균등 재배정
+              저장 + 이후 재배정
             </button>
           </div>
         </div>
