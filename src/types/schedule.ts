@@ -1,0 +1,153 @@
+export type CourseCategory =
+  | '택양'
+  | '택경'
+  | '버신10'
+  | '버신5'
+  | '버심'
+  | '법정'
+  | '버기'
+  | '일기'
+  | '화기'
+  | '에코'
+  | '기타';
+
+export type RoomId = '1강의실' | '2강의실' | '3강의실' | '4강의실' | '관제동';
+
+export const ROOMS: RoomId[] = ['1강의실', '2강의실', '3강의실', '4강의실', '관제동'];
+
+export const COURSE_CATEGORIES: CourseCategory[] = [
+  '택양',
+  '택경',
+  '버신10',
+  '버신5',
+  '버심',
+  '법정',
+  '버기',
+  '일기',
+  '화기',
+  '에코',
+  '기타',
+];
+
+export interface TeamMember {
+  id: string;
+  name: string;
+  role?: string;
+}
+
+export type TeamColorKey = 'blue' | 'emerald' | 'amber' | 'violet' | 'rose' | 'cyan' | 'indigo' | 'teal';
+
+export interface Team {
+  id: string;
+  name: string;
+  color: TeamColorKey;
+  members: TeamMember[];
+}
+
+export type LeaveType = '연차' | '반차(오전)' | '반차(오후)' | '공가/출장' | '병가' | '기타';
+
+export const LEAVE_TYPES: LeaveType[] = ['연차', '반차(오전)', '반차(오후)', '공가/출장', '병가', '기타'];
+
+export interface LeaveEntry {
+  id: string;
+  teamId: string;
+  memberId: string;
+  memberName: string;
+  startDate: string; // YYYY-MM-DD
+  endDate: string; // YYYY-MM-DD
+  type: LeaveType;
+  note?: string;
+}
+
+export interface Cohort {
+  id: string;
+  category: CourseCategory;
+  label: string; // e.g. '고용 1기', '일반 2기', '소방청1', '합반 A', '화물'
+  dates: string[]; // sorted YYYY-MM-DD
+  trainees: number; // per-day trainees
+  room: RoomId;
+  isMergedTaxi?: boolean;
+  isWeekend?: boolean;
+  teamId: string | null;
+  locked: boolean;
+  manualOverride?: boolean;
+  /** Date (YYYY-MM-DD) -> substitute teamId for a single understaffed day */
+  dayOverrides?: Record<string, string>;
+  /** Dates where assigned team is under minimum headcount */
+  understaffedDates?: string[];
+  notes?: string;
+}
+
+export interface MinStaffSettings {
+  택양: number;
+  택경: number;
+  버신10: number;
+  버신5: number;
+  버심: number;
+  법정: number;
+  버기: number;
+  일기: number;
+  화기: number;
+  에코: number;
+  기타: number;
+}
+
+export interface ScheduleSettings {
+  year: number;
+  minStaff: MinStaffSettings;
+  countHalfDayAsAbsent: boolean;
+  avoidConsecutiveBus: boolean;
+  rotateMergedTaxi: boolean;
+  rotateWeekend: boolean;
+  centerPasscode?: string; // optional passcode for shared editing
+}
+
+export interface WorkspaceState {
+  version: number;
+  year: number;
+  teams: Team[];
+  leaves: LeaveEntry[];
+  cohorts: Cohort[];
+  holidays: Record<string, string>;
+  /** Keyed by week's Monday ISO date (YYYY-MM-DD) -> weekly note in '휴가 및 특이사항' */
+  weeklyNotes?: Record<string, string>;
+  /** Keyed by ISO date (YYYY-MM-DD) -> short daily note shown inside calendar */
+  dailyNotes?: Record<string, string>;
+  settings: ScheduleSettings;
+  updatedAt: string;
+  updatedBy?: string;
+}
+
+export interface TeamFairnessStats {
+  teamId: string;
+  teamName: string;
+  activeMemberCount: number;
+  totalDays: number;
+  totalCohorts: number;
+  totalTrainees: number;
+  busCohorts: number;
+  busDays: number;
+  mergedTaxiCohorts: number;
+  weekendCohorts: number;
+  shortCourseDays: number;
+  understaffedCount: number;
+  monthlyDays: number[]; // index 0..11 for Jan..Dec
+  monthlyBusDays: number[]; // index 0..11
+}
+
+export interface ConflictItem {
+  id: string;
+  severity: 'error' | 'warning';
+  type: 'understaffed' | 'team_double_booked' | 'room_double_booked' | 'consecutive_bus' | 'unassigned';
+  date: string;
+  cohortId: string;
+  cohortLabel: string;
+  teamId?: string;
+  message: string;
+}
+
+export interface SupabaseConfig {
+  url: string;
+  anonKey: string;
+  workspaceId: string;
+}

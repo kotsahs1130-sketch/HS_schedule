@@ -1,0 +1,807 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BarChart3,
+  Calendar,
+  Cloud,
+  CloudOff,
+  Database,
+  KeyRound,
+  Lock,
+  Sparkles,
+  Users,
+} from 'lucide-react';
+import {
+  Cohort,
+  LeaveEntry,
+  RoomId,
+  ScheduleSettings,
+  SupabaseConfig,
+  Team,
+  WorkspaceState,
+} from './types/schedule';
+import { createInitialWorkspace } from './data/default2027';
+import {
+  analyzeSchedule,
+  refreshUnderstaffedAndSubstitutes,
+  runAutoAssign,
+} from './engine/scheduler';
+import {
+  exportScheduleToExcel,
+  ParsedExcelResult,
+} from './utils/excelService';
+import {
+  fetchRemoteWorkspace,
+  hashPasscode,
+  isSupabaseConfigured,
+  loadLocalWorkspace,
+  loadSupabaseConfig,
+  saveLocalWorkspace,
+  saveRemoteWorkspace,
+  saveSupabaseConfig,
+  subscribeRemoteWorkspace,
+} from './utils/supabaseService';
+import { MonthlyTimetableView } from './components/MonthlyTimetableView';
+import { AnnualOverviewView } from './components/AnnualOverviewView';
+import { TeamLeaveView } from './components/TeamLeaveView';
+import { DataSyncView } from './components/DataSyncView';
+import { CohortModal } from './components/CohortModal';
+
+type TabKey = 'monthly' | 'annual' | 'teams' | 'data';
+
+function buildBootstrappedWorkspace(): WorkspaceState {
+  const local = loadLocalWorkspace();
+  if (local) return local;
+  const fresh = createInitialWorkspace();
+  fresh.cohorts = runAutoAssign(fresh.cohorts, fresh.teams, fresh.leaves, fresh.settings, {
+    preserveLocked: true,
+    reassignRooms: false,
+  });
+  return fresh;
+}
+
+export function App() {
+  const [workspace, setWorkspace] = useState<WorkspaceState>(() => buildBootstrappedWorkspace());
+  const [activeTab, setActiveTab] = useState<TabKey>('monthly');
+  const [selectedMonth, setSelectedMonth] = useState<number>(1);
+  const [toast, setToast] = useState<string>('');
+
+  // Modal state for adding / editing cohorts
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingCohort, setEditingCohort] = useState<Cohort | null>(null);
+  const [modalInitDate, setModalInitDate] = useState<string | undefined>(undefined);
+  const [modalInitRoom, setModalInitRoom] = useState<RoomId | undefined>(undefined);
+
+  // Supabase Realtime sync state
+  const [supabaseConfig, setSupabaseConfig] = useState<SupabaseConfig>(() => loadSupabaseConfig());
+  const [syncStatus, setSyncStatus] = useState<'local' | 'connected' | 'syncing' | 'error'>('local');
+  const [syncMessage, setSyncMessage] = useState<string>('로컬 저장 모드');
+  const [editorName, setEditorName] = useState<string>('센터 담당자');
+
+  // Optional center passcode gate
+  const [passcodeLocked, setPasscodeLocked] = useState(false);
+  const [requiredPassHash, setRequiredPassHash] = useState<string | null>(null);
+  const [passInput, setPassInput] = useState('');
+  const [passError, setPassError] = useState('');
+
+  const ignoreNextRemoteRef = useRef<string>('');
+  const saveTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToast(msg);
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(''), 3200);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  // Persist to localStorage + debounced Supabase push
+  const commitWorkspace = useCallback(
+    (updater: (prev: WorkspaceState) => WorkspaceState, notifyMsg?: string) => {
+      setWorkspace((prev) => {
+        const nextBase = updater(prev);
+        const nowIso = new Date().toISOString();
+        const next: WorkspaceState = {
+          ...nextBase,
+          updatedAt: nowIso,
+          updatedBy: editorName,
+        };
+        saveLocalWorkspace(next);
+
+        if (isSupabaseConfigured(supabaseConfig)) {
+          ignoreNextRemoteRef.current = nowIso;
+          if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
+          saveTimerRef.current = window.setTimeout(async () => {
+            setSyncStatus('syncing');
+            setSyncMessage('동기화 중...');
+            const pHash = next.settings.centerPasscode
+              ? await hashPasscode(next.settings.centerPasscode)
+              : undefined;
+            const res = await saveRemoteWorkspace(supabaseConfig, next, pHash);
+            if (res.ok) {
+              setSyncStatus('connected');
+              setSyncMessage('실시간 동기화됨');
+            } else {
+              setSyncStatus('error');
+              setSyncMessage(`동기화 오류: ${res.error}`);
+            }
+          }, 450);
+        }
+        return next;
+      });
+      if (notifyMsg) showToast(notifyMsg);
+    },
+    [editorName, supabaseConfig, showToast],
+  );
+
+  // Initial remote pull & realtime subscription when Supabase is configured
+  useEffect(() => {
+    if (!isSupabaseConfigured(supabaseConfig)) {
+      setSyncStatus('local');
+      setSyncMessage('로컬 저장 모드');
+      return;
+    }
+
+    let cancelled = false;
+    setSyncStatus('syncing');
+    setSyncMessage('클라우드 연결 중...');
+
+    void fetchRemoteWorkspace(supabaseConfig).then((res) => {
+      if (cancelled) return;
+      if (res.error) {
+        setSyncStatus('error');
+        setSyncMessage(`연결 오류: ${res.error}`);
+        return;
+      }
+      if (res.passcodeHash) {
+        const savedOk = sessionStorage.getItem(`pass_ok_${supabaseConfig.workspaceId}`);
+        if (savedOk !== res.passcodeHash) {
+          setRequiredPassHash(res.passcodeHash);
+          setPasscodeLocked(true);
+        }
+      }
+      if (res.state) {
+        setWorkspace(res.state);
+        saveLocalWorkspace(res.state);
+      }
+      setSyncStatus('connected');
+      setSyncMessage('실시간 동기화 연결됨');
+    });
+
+    const unsub = subscribeRemoteWorkspace(supabaseConfig, (remoteState) => {
+      if (remoteState.updatedAt === ignoreNextRemoteRef.current) return;
+      setWorkspace(remoteState);
+      saveLocalWorkspace(remoteState);
+      showToast(`${remoteState.updatedBy ?? '다른 담당자'}가 일정을 업데이트했습니다.`);
+    });
+
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [supabaseConfig, showToast]);
+
+  // Derived analytics & conflict detection
+  const { stats, conflicts } = useMemo(
+    () => analyzeSchedule(workspace.cohorts, workspace.teams, workspace.leaves, workspace.settings),
+    [workspace.cohorts, workspace.teams, workspace.leaves, workspace.settings],
+  );
+
+  const errorCount = useMemo(
+    () => conflicts.filter((c) => c.severity === 'error').length,
+    [conflicts],
+  );
+
+  // Handlers
+  const handleAutoAssignAll = () => {
+    commitWorkspace(
+      (prev) => ({
+        ...prev,
+        cohorts: runAutoAssign(prev.cohorts, prev.teams, prev.leaves, prev.settings, {
+          preserveLocked: true,
+          reassignRooms: false,
+        }),
+      }),
+      '잠금 일정을 제외하고 연간 전체를 공정하게 재배정했습니다.',
+    );
+  };
+
+  const handleAutoAssignMonth = (month: number) => {
+    const mm = String(month).padStart(2, '0');
+    const fromDate = `${workspace.year}-${mm}-01`;
+    const toDate = `${workspace.year}-${mm}-31`;
+    commitWorkspace(
+      (prev) => ({
+        ...prev,
+        cohorts: runAutoAssign(prev.cohorts, prev.teams, prev.leaves, prev.settings, {
+          fromDate,
+          toDate,
+          preserveLocked: true,
+        }),
+      }),
+      `${month}월 일정을 공정하게 재배정했습니다.`,
+    );
+  };
+
+  const handleAutoAssignFromDate = (fromDate: string, label: string) => {
+    commitWorkspace(
+      (prev) => ({
+        ...prev,
+        cohorts: runAutoAssign(prev.cohorts, prev.teams, prev.leaves, prev.settings, {
+          fromDate,
+          preserveLocked: true,
+        }),
+      }),
+      `${label} 일정을 이전 누적 현황에 맞춰 균등 재배정했습니다.`,
+    );
+  };
+
+  const handleToggleLockWeek = (dates: string[], lock: boolean) => {
+    const dateSet = new Set(dates);
+    commitWorkspace(
+      (prev) => ({
+        ...prev,
+        cohorts: prev.cohorts.map((c) =>
+          c.dates.some((d) => dateSet.has(d)) ? { ...c, locked: lock } : c,
+        ),
+      }),
+      lock ? '해당 주차 일정을 잠금 처리했습니다.' : '해당 주차 잠금을 해제했습니다.',
+    );
+  };
+
+  const handleSaveCohort = (saved: Cohort, rebalanceAfter: boolean) => {
+    commitWorkspace((prev) => {
+      const exists = prev.cohorts.some((c) => c.id === saved.id);
+      let nextCohorts = exists
+        ? prev.cohorts.map((c) => (c.id === saved.id ? saved : c))
+        : [...prev.cohorts, saved];
+
+      if (rebalanceAfter && saved.dates.length > 0) {
+        const fromDate = saved.dates[0];
+        nextCohorts = runAutoAssign(nextCohorts, prev.teams, prev.leaves, prev.settings, {
+          fromDate,
+          preserveLocked: true,
+        });
+      } else {
+        nextCohorts = refreshUnderstaffedAndSubstitutes(
+          nextCohorts,
+          prev.teams,
+          prev.leaves,
+          prev.settings,
+          false,
+        );
+      }
+
+      return { ...prev, cohorts: nextCohorts };
+    }, rebalanceAfter ? '일정 저장 후 이후 일정을 균등하게 재배정했습니다.' : '일정을 저장했습니다.');
+    setModalOpen(false);
+    setEditingCohort(null);
+  };
+
+  const handleDeleteCohort = (cohortId: string, rebalanceAfter: boolean) => {
+    commitWorkspace((prev) => {
+      const target = prev.cohorts.find((c) => c.id === cohortId);
+      let nextCohorts = prev.cohorts.filter((c) => c.id !== cohortId);
+      if (rebalanceAfter && target && target.dates.length > 0) {
+        nextCohorts = runAutoAssign(nextCohorts, prev.teams, prev.leaves, prev.settings, {
+          fromDate: target.dates[0],
+          preserveLocked: true,
+        });
+      }
+      return { ...prev, cohorts: nextCohorts };
+    }, rebalanceAfter ? '일정 삭제 후 이후 일정을 균등 재배정했습니다.' : '일정을 삭제했습니다.');
+    setModalOpen(false);
+    setEditingCohort(null);
+  };
+
+  const handleUpdateTeams = (nextTeams: Team[]) => {
+    commitWorkspace((prev) => ({
+      ...prev,
+      teams: nextTeams,
+      cohorts: refreshUnderstaffedAndSubstitutes(
+        prev.cohorts,
+        nextTeams,
+        prev.leaves,
+        prev.settings,
+        false,
+      ),
+    }));
+  };
+
+  const handleAddLeave = (leave: LeaveEntry, reassignAfter: boolean) => {
+    commitWorkspace((prev) => {
+      const nextLeaves = [...prev.leaves, leave];
+      const nextCohorts = reassignAfter
+        ? runAutoAssign(prev.cohorts, prev.teams, nextLeaves, prev.settings, {
+            fromDate: leave.startDate,
+            preserveLocked: true,
+          })
+        : refreshUnderstaffedAndSubstitutes(
+            prev.cohorts,
+            prev.teams,
+            nextLeaves,
+            prev.settings,
+            false,
+          );
+      return { ...prev, leaves: nextLeaves, cohorts: nextCohorts };
+    }, reassignAfter ? `${leave.memberName} 휴가 등록 및 이후 일정 재배정을 완료했습니다.` : `${leave.memberName} 휴가를 등록했습니다.`);
+  };
+
+  const handleDeleteLeave = (leaveId: string, reassignAfter: boolean) => {
+    commitWorkspace((prev) => {
+      const nextLeaves = prev.leaves.filter((l) => l.id !== leaveId);
+      const nextCohorts = reassignAfter
+        ? runAutoAssign(prev.cohorts, prev.teams, nextLeaves, prev.settings, {
+            preserveLocked: true,
+          })
+        : refreshUnderstaffedAndSubstitutes(
+            prev.cohorts,
+            prev.teams,
+            nextLeaves,
+            prev.settings,
+            false,
+          );
+      return { ...prev, leaves: nextLeaves, cohorts: nextCohorts };
+    }, '휴가 기록을 삭제했습니다.');
+  };
+
+  const handleSaveNotes = (
+    weekMonday: string,
+    weeklyNote: string,
+    updatedDailyNotes: Record<string, string>,
+  ) => {
+    commitWorkspace((prev) => {
+      const nextWeekly = { ...(prev.weeklyNotes ?? {}) };
+      if (weeklyNote) nextWeekly[weekMonday] = weeklyNote;
+      else delete nextWeekly[weekMonday];
+
+      const nextDaily = { ...(prev.dailyNotes ?? {}) };
+      for (const [dt, txt] of Object.entries(updatedDailyNotes)) {
+        if (txt.trim()) nextDaily[dt] = txt.trim();
+        else delete nextDaily[dt];
+      }
+      return { ...prev, weeklyNotes: nextWeekly, dailyNotes: nextDaily };
+    }, '주간·일별 특이사항 메모를 저장했습니다.');
+  };
+
+  const handleUpdateSettings = (nextSettings: ScheduleSettings) => {
+    commitWorkspace((prev) => ({
+      ...prev,
+      settings: nextSettings,
+      cohorts: refreshUnderstaffedAndSubstitutes(
+        prev.cohorts,
+        prev.teams,
+        prev.leaves,
+        nextSettings,
+        false,
+      ),
+    }));
+  };
+
+  const handleApplyParsedExcel = (parsed: ParsedExcelResult, autoAssign: boolean) => {
+    commitWorkspace((prev) => {
+      const nextSettings = { ...prev.settings, year: parsed.year };
+      const nextCohorts = autoAssign
+        ? runAutoAssign(parsed.cohorts, prev.teams, prev.leaves, nextSettings, {
+            preserveLocked: false,
+            reassignRooms: false,
+          })
+        : parsed.cohorts;
+      return {
+        ...prev,
+        year: parsed.year,
+        cohorts: nextCohorts,
+        holidays: { ...prev.holidays, ...parsed.holidays },
+        settings: nextSettings,
+      };
+    }, `${parsed.year}년 엑셀 일정(${parsed.cohorts.length}개 기수)을 반영했습니다.`);
+    setActiveTab('monthly');
+    setSelectedMonth(1);
+  };
+
+  const handleExportJson = () => {
+    const blob = new Blob([JSON.stringify(workspace, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `화성체험센터_시간표백업_${workspace.year}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast('JSON 백업 파일을 다운로드했습니다.');
+  };
+
+  const handleImportJson = (imported: WorkspaceState) => {
+    commitWorkspace(() => imported, 'JSON 백업 데이터를 불러왔습니다.');
+  };
+
+  const handleResetDefault2027 = () => {
+    const fresh = createInitialWorkspace();
+    fresh.cohorts = runAutoAssign(fresh.cohorts, fresh.teams, fresh.leaves, fresh.settings, {
+      preserveLocked: false,
+    });
+    commitWorkspace(() => fresh, '2027년 기본 일정으로 초기화 및 자동배정을 완료했습니다.');
+    setSelectedMonth(1);
+  };
+
+  const handleSaveSupabaseSettings = async (cfg: SupabaseConfig, passcode?: string) => {
+    saveSupabaseConfig(cfg);
+    setSupabaseConfig(cfg);
+    if (passcode !== undefined) {
+      commitWorkspace((prev) => ({
+        ...prev,
+        settings: { ...prev.settings, centerPasscode: passcode },
+      }));
+    }
+    showToast('클라우드 동기화 설정을 저장했습니다.');
+  };
+
+  const handlePushToCloud = async () => {
+    setSyncStatus('syncing');
+    setSyncMessage('업로드 중...');
+    const pHash = workspace.settings.centerPasscode
+      ? await hashPasscode(workspace.settings.centerPasscode)
+      : undefined;
+    const res = await saveRemoteWorkspace(supabaseConfig, workspace, pHash);
+    if (res.ok) {
+      setSyncStatus('connected');
+      setSyncMessage('실시간 동기화됨');
+      showToast('현재 시간표를 클라우드에 업로드했습니다.');
+    } else {
+      setSyncStatus('error');
+      setSyncMessage(`업로드 실패: ${res.error}`);
+    }
+  };
+
+  const handlePullFromCloud = async () => {
+    setSyncStatus('syncing');
+    setSyncMessage('불러오는 중...');
+    const res = await fetchRemoteWorkspace(supabaseConfig);
+    if (res.error) {
+      setSyncStatus('error');
+      setSyncMessage(`불러오기 실패: ${res.error}`);
+      return;
+    }
+    if (res.state) {
+      setWorkspace(res.state);
+      saveLocalWorkspace(res.state);
+      setSyncStatus('connected');
+      setSyncMessage('실시간 동기화됨');
+      showToast('클라우드에서 최신 시간표를 불러왔습니다.');
+    } else {
+      setSyncStatus('connected');
+      setSyncMessage('클라우드 데이터 없음');
+      showToast('클라우드에 아직 저장된 데이터가 없습니다. 먼저 업로드해 주세요.');
+    }
+  };
+
+  const handleDisconnectCloud = () => {
+    const cleared: SupabaseConfig = { url: '', anonKey: '', workspaceId: 'hwaseong-2027' };
+    saveSupabaseConfig(cleared);
+    setSupabaseConfig(cleared);
+    setSyncStatus('local');
+    setSyncMessage('로컬 저장 모드');
+    showToast('로컬 저장 모드로 전환했습니다.');
+  };
+
+  const handleUnlockPasscode = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const h = await hashPasscode(passInput);
+    if (h && h === requiredPassHash) {
+      sessionStorage.setItem(`pass_ok_${supabaseConfig.workspaceId}`, h);
+      setPasscodeLocked(false);
+      setPassError('');
+    } else {
+      setPassError('공용 비밀번호가 일치하지 않습니다.');
+    }
+  };
+
+  // Passcode Gate Screen
+  if (passcodeLocked) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4">
+        <form
+          onSubmit={(e) => void handleUnlockPasscode(e)}
+          className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
+        >
+          <div className="mb-4 flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white">
+              <KeyRound className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-base font-extrabold text-slate-900">화성체험센터 시간표</h1>
+              <p className="text-xs text-slate-500">센터 공용 비밀번호를 입력해 주세요.</p>
+            </div>
+          </div>
+          <input
+            type="password"
+            value={passInput}
+            onChange={(e) => setPassInput(e.target.value)}
+            placeholder="공용 비밀번호"
+            autoFocus
+            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+          />
+          {passError && <p className="mt-2 text-xs font-semibold text-red-600">{passError}</p>}
+          <button
+            type="submit"
+            className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700"
+          >
+            <Lock className="h-4 w-4" /> 입장하기
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  const navItems: Array<{ key: TabKey; label: string; shortLabel: string; icon: React.ReactNode; badge?: number }> = [
+    { key: 'monthly', label: '월간 시간표', shortLabel: '시간표', icon: <Calendar className="h-4 w-4" /> },
+    {
+      key: 'annual',
+      label: '연간·공정성 통계',
+      shortLabel: '통계',
+      icon: <BarChart3 className="h-4 w-4" />,
+      badge: errorCount > 0 ? errorCount : undefined,
+    },
+    {
+      key: 'teams',
+      label: '팀·인원 및 휴가',
+      shortLabel: '팀·휴가',
+      icon: <Users className="h-4 w-4" />,
+      badge: workspace.leaves.length > 0 ? workspace.leaves.length : undefined,
+    },
+    { key: 'data', label: '엑셀·실시간 공유', shortLabel: '엑셀·DB', icon: <Database className="h-4 w-4" /> },
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-50 pb-20 md:pb-10">
+      {/* Top Navigation Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-sm">
+        <div className="mx-auto flex max-w-[1440px] items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          {/* Brand */}
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-xs">
+              <Sparkles className="h-5 w-5 text-blue-400" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-sm font-extrabold tracking-tight text-slate-900 sm:text-base">
+                  화성체험센터 교육시간표
+                </h1>
+                <span className="rounded-md bg-blue-100 px-1.5 py-0.5 text-[11px] font-extrabold text-blue-800">
+                  {workspace.year}
+                </span>
+              </div>
+              <p className="hidden text-[11px] text-slate-500 sm:block">
+                1·2강의실 합반 · 관제동 버스양성 · 팀별 공정 자동배정 & 휴가 재배정
+              </p>
+            </div>
+          </div>
+
+          {/* Desktop Tabs */}
+          <nav className="hidden items-center gap-1 rounded-xl bg-slate-100 p-1 md:flex">
+            {navItems.map((item) => {
+              const active = activeTab === item.key;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setActiveTab(item.key)}
+                  className={`relative inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-bold transition ${
+                    active
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  {item.icon}
+                  {item.label}
+                  {item.badge !== undefined && (
+                    <span
+                      className={`ml-0.5 rounded-full px-1.5 py-0.5 text-[10px] font-extrabold leading-none ${
+                        item.key === 'annual'
+                          ? 'bg-red-500 text-white'
+                          : 'bg-amber-500 text-white'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Sync Status Pill */}
+          <button
+            type="button"
+            onClick={() => setActiveTab('data')}
+            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+              syncStatus === 'connected'
+                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                : syncStatus === 'error'
+                  ? 'border-red-200 bg-red-50 text-red-700'
+                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            {syncStatus === 'connected' ? (
+              <Cloud className="h-3.5 w-3.5" />
+            ) : (
+              <CloudOff className="h-3.5 w-3.5" />
+            )}
+            <span className="hidden sm:inline">{syncMessage}</span>
+            <span className="sm:hidden">{syncStatus === 'connected' ? '동기화' : '로컬'}</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="mx-auto max-w-[1440px] px-3 py-4 sm:px-6 sm:py-5">
+        {activeTab === 'monthly' && (
+          <MonthlyTimetableView
+            year={workspace.year}
+            selectedMonth={selectedMonth}
+            onSelectMonth={setSelectedMonth}
+            cohorts={workspace.cohorts}
+            teams={workspace.teams}
+            leaves={workspace.leaves}
+            holidays={workspace.holidays}
+            weeklyNotes={workspace.weeklyNotes ?? {}}
+            dailyNotes={workspace.dailyNotes ?? {}}
+            settings={workspace.settings}
+            conflicts={conflicts}
+            onEditCohort={(c) => {
+              setEditingCohort(c);
+              setModalInitDate(undefined);
+              setModalInitRoom(undefined);
+              setModalOpen(true);
+            }}
+            onAddCohort={(date, room) => {
+              setEditingCohort(null);
+              setModalInitDate(date);
+              setModalInitRoom(room);
+              setModalOpen(true);
+            }}
+            onAddLeave={handleAddLeave}
+            onDeleteLeave={handleDeleteLeave}
+            onSaveNotes={handleSaveNotes}
+            onAutoAssignMonth={handleAutoAssignMonth}
+            onAutoAssignFromDate={handleAutoAssignFromDate}
+            onAutoAssignAll={handleAutoAssignAll}
+            onToggleLockWeek={handleToggleLockWeek}
+            onExportMonthExcel={(m) => {
+              exportScheduleToExcel(workspace, m);
+              showToast(`${m}월 시간표 엑셀을 다운로드했습니다.`);
+            }}
+          />
+        )}
+
+        {activeTab === 'annual' && (
+          <AnnualOverviewView
+            year={workspace.year}
+            cohorts={workspace.cohorts}
+            teams={workspace.teams}
+            stats={stats}
+            conflicts={conflicts}
+            onJumpToMonth={(m) => {
+              setSelectedMonth(m);
+              setActiveTab('monthly');
+            }}
+            onEditCohortById={(id) => {
+              const found = workspace.cohorts.find((c) => c.id === id);
+              if (found) {
+                setEditingCohort(found);
+                setModalOpen(true);
+              }
+            }}
+            onAutoAssignAll={handleAutoAssignAll}
+            onExportFullExcel={() => {
+              exportScheduleToExcel(workspace);
+              showToast(`${workspace.year}년 전체 시간표 엑셀을 다운로드했습니다.`);
+            }}
+          />
+        )}
+
+        {activeTab === 'teams' && (
+          <TeamLeaveView
+            year={workspace.year}
+            teams={workspace.teams}
+            leaves={workspace.leaves}
+            cohorts={workspace.cohorts}
+            settings={workspace.settings}
+            onUpdateTeams={handleUpdateTeams}
+            onAddLeave={handleAddLeave}
+            onDeleteLeave={handleDeleteLeave}
+            onUpdateSettings={handleUpdateSettings}
+            onReassignWithLeaves={handleAutoAssignAll}
+          />
+        )}
+
+        {activeTab === 'data' && (
+          <DataSyncView
+            workspace={workspace}
+            supabaseConfig={supabaseConfig}
+            syncStatus={syncStatus}
+            syncMessage={syncMessage}
+            editorName={editorName}
+            onChangeEditorName={setEditorName}
+            onApplyParsedExcel={handleApplyParsedExcel}
+            onExportFullExcel={() => {
+              exportScheduleToExcel(workspace);
+              showToast(`${workspace.year}년 전체 시간표 엑셀을 다운로드했습니다.`);
+            }}
+            onExportMonthExcel={(m) => {
+              exportScheduleToExcel(workspace, m);
+              showToast(`${m}월 시간표 엑셀을 다운로드했습니다.`);
+            }}
+            onExportJson={handleExportJson}
+            onImportJson={handleImportJson}
+            onResetDefault2027={handleResetDefault2027}
+            onSaveSupabaseConfig={handleSaveSupabaseSettings}
+            onPushToCloud={handlePushToCloud}
+            onPullFromCloud={handlePullFromCloud}
+            onDisconnectCloud={handleDisconnectCloud}
+          />
+        )}
+      </main>
+
+      {/* Mobile Fixed Bottom Navigation Bar */}
+      <nav className="fixed right-0 bottom-0 left-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur-sm md:hidden">
+        <div className="grid grid-cols-4">
+          {navItems.map((item) => {
+            const active = activeTab === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setActiveTab(item.key)}
+                className={`relative flex flex-col items-center justify-center gap-1 py-2.5 text-[11px] font-bold transition ${
+                  active ? 'text-blue-600' : 'text-slate-500'
+                }`}
+              >
+                <div className="relative">
+                  {item.icon}
+                  {item.badge !== undefined && (
+                    <span
+                      className={`absolute -top-1.5 -right-2.5 rounded-full px-1 text-[9px] font-extrabold text-white ${
+                        item.key === 'annual' ? 'bg-red-500' : 'bg-amber-500'
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </div>
+                <span>{item.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {/* Cohort Add/Edit Modal */}
+      {modalOpen && (
+        <CohortModal
+          cohort={editingCohort}
+          initialDate={modalInitDate}
+          initialRoom={modalInitRoom}
+          teams={workspace.teams}
+          leaves={workspace.leaves}
+          settings={workspace.settings}
+          onClose={() => {
+            setModalOpen(false);
+            setEditingCohort(null);
+          }}
+          onSave={handleSaveCohort}
+          onDelete={handleDeleteCohort}
+        />
+      )}
+
+      {/* Toast Banner */}
+      {toast && (
+        <div className="fixed right-4 bottom-20 z-50 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-lg md:bottom-6">
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;
