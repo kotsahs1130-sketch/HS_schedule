@@ -81,6 +81,35 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
   const [selectedMobileWeekIdx, setSelectedMobileWeekIdx] = useState<number>(0);
   const [leaveModalWeek, setLeaveModalWeek] = useState<{ week: WeekBlock; label: string } | null>(null);
 
+  const handleToggleFullscreen = () => {
+    const next = !isFullscreen;
+    setIsFullscreen(next);
+    try {
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+        webkitExitFullscreen?: () => void;
+      };
+      const el = document.documentElement as HTMLElement & {
+        webkitRequestFullscreen?: () => void;
+      };
+      if (next) {
+        if (el.requestFullscreen) {
+          void el.requestFullscreen().catch(() => {});
+        } else if (el.webkitRequestFullscreen) {
+          el.webkitRequestFullscreen();
+        }
+      } else {
+        if (doc.fullscreenElement && doc.exitFullscreen) {
+          void doc.exitFullscreen().catch(() => {});
+        } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+          doc.webkitExitFullscreen();
+        }
+      }
+    } catch {
+      // fallback to CSS fixed fullscreen only
+    }
+  };
+
   const weeks = useMemo(() => getMonthWeeks(year, selectedMonth), [year, selectedMonth]);
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
 
@@ -584,7 +613,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
           conflicts={conflicts}
           teamFilter={teamFilter}
           isFullscreen={isFullscreen}
-          onToggleFullscreen={() => setIsFullscreen(!isFullscreen)}
+          onToggleFullscreen={handleToggleFullscreen}
           onEditCohort={onEditCohort}
           onAddCohort={(d, r) => onAddCohort(d, r)}
           onOpenWeekLeaveMemo={(week, label) => setLeaveModalWeek({ week, label })}
