@@ -8,7 +8,9 @@ import {
   KeyRound,
   Lock,
   Sparkles,
+  Unlock,
   Users,
+  X,
 } from 'lucide-react';
 import {
   Cohort,
@@ -40,6 +42,7 @@ import {
   saveSupabaseConfig,
   subscribeRemoteWorkspace,
 } from './utils/supabaseService';
+import { fetchKoreanHolidays, getBuiltinKoreanHolidays } from './utils/holidayService';
 import { MonthlyTimetableView } from './components/MonthlyTimetableView';
 import { AnnualOverviewView } from './components/AnnualOverviewView';
 import { TeamLeaveView } from './components/TeamLeaveView';
@@ -77,18 +80,29 @@ export function App() {
   const [syncMessage, setSyncMessage] = useState<string>('로컬 저장 모드');
   const [editorName, setEditorName] = useState<string>('센터 담당자');
 
-  // Optional center passcode gate
-  const [passcodeLocked, setPasscodeLocked] = useState(false);
-  const [requiredPassHash, setRequiredPassHash] = useState<string | null>(null);
+  // Edit-only center passcode (anyone can view; 1-time passcode required to edit/save on a device)
+  const [requiredPassHash, setRequiredPassHash] = useState<string>('');
+  const [editUnlocked, setEditUnlocked] = useState<boolean>(true);
+  const [passModalOpen, setPassModalOpen] = useState<boolean>(false);
   const [passInput, setPassInput] = useState('');
   const [passError, setPassError] = useState('');
 
+  const pendingCommitRef = useRef<{
+    updater: (prev: WorkspaceState) => WorkspaceState;
+    notifyMsg?: string;
+  } | null>(null);
+  const latestUpdatedAtRef = useRef<string>(workspace.updatedAt);
   const ignoreNextRemoteRef = useRef<string>('');
   const saveTimerRef = useRef<number | null>(null);
+  const isDirtyPendingPushRef = useRef<boolean>(false);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
   }, []);
+
+  useEffect(() => {
+    latestUpdatedAtRef.current = workspace.updatedAt;
+  }, [workspace.updatedAt]);
 
   useEffect(() => {
     if (!toast) return;
@@ -96,8 +110,35 @@ export function App() {
     return () => window.clearTimeout(t);
   }, [toast]);
 
-  // Persist to localStorage + debounced Supabase push
-  const commitWorkspace = useCallback(
+  // Keep local passcode hash synced with workspace.settings.centerPasscode
+  useEffect(() => {
+    let active = true;
+    const rawCode = workspace.settings.centerPasscode?.trim() ?? '';
+    if (!rawCode) {
+      // Only clear if remote didn't enforce a separate hash
+      if (!isSupabaseConfigured(supabaseConfig)) {
+        setRequiredPassHash('');
+        setEditUnlocked(true);
+      }
+      return;
+    }
+    void hashPasscode(rawCode).then((h) => {
+      if (!active) return;
+      setRequiredPassHash(h);
+      try {
+        const savedOk = localStorage.getItem(`hwaseong_edit_ok_${supabaseConfig.workspaceId}`);
+        setEditUnlocked(savedOk === h);
+      } catch {
+        setEditUnlocked(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [workspace.settings.centerPasscode, supabaseConfig]);
+
+  // Execute state update + localStorage save + debounced Supabase push
+  const applyWorkspaceCommit = useCallback(
     (updater: (prev: WorkspaceState) => WorkspaceState, notifyMsg?: string) => {
       setWorkspace((prev) => {
         const nextBase = updater(prev);
@@ -107,35 +148,78 @@ export function App() {
           updatedAt: nowIso,
           updatedBy: editorName,
         };
+        latestUpdatedAtRef.current = nowIso;
         saveLocalWorkspace(next);
 
         if (isSupabaseConfigured(supabaseConfig)) {
           ignoreNextRemoteRef.current = nowIso;
+          isDirtyPendingPushRef.current = true;
           if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
           saveTimerRef.current = window.setTimeout(async () => {
             setSyncStatus('syncing');
-            setSyncMessage('동기화 중...');
+            setSyncMessage('자동 저장 중...');
             const pHash = next.settings.centerPasscode
               ? await hashPasscode(next.settings.centerPasscode)
-              : undefined;
+              : requiredPassHash || undefined;
             const res = await saveRemoteWorkspace(supabaseConfig, next, pHash);
+            isDirtyPendingPushRef.current = false;
             if (res.ok) {
               setSyncStatus('connected');
-              setSyncMessage('실시간 동기화됨');
+              setSyncMessage('실시간 자동저장됨');
             } else {
               setSyncStatus('error');
               setSyncMessage(`동기화 오류: ${res.error}`);
             }
-          }, 450);
+          }, 400);
         }
         return next;
       });
       if (notifyMsg) showToast(notifyMsg);
     },
-    [editorName, supabaseConfig, showToast],
+    [editorName, supabaseConfig, requiredPassHash, showToast],
   );
 
-  // Initial remote pull & realtime subscription when Supabase is configured
+  // Guarded commit: viewing is always free; editing asks center passcode once per device if configured
+  const commitWorkspace = useCallback(
+    (updater: (prev: WorkspaceState) => WorkspaceState, notifyMsg?: string) => {
+      if (requiredPassHash && !editUnlocked) {
+        pendingCommitRef.current = { updater, notifyMsg };
+        setPassInput('');
+        setPassError('');
+        setPassModalOpen(true);
+        return;
+      }
+      applyWorkspaceCommit(updater, notifyMsg);
+    },
+    [requiredPassHash, editUnlocked, applyWorkspaceCommit],
+  );
+
+  // Auto-sync official Korean holidays for workspace.year (merges missing holidays without overwriting custom ones)
+  useEffect(() => {
+    let cancelled = false;
+    void fetchKoreanHolidays(workspace.year).then((res) => {
+      if (cancelled) return;
+      setWorkspace((prev) => {
+        const merged: Record<string, string> = { ...res.holidays, ...prev.holidays };
+        const prevKeys = Object.keys(prev.holidays);
+        const mergedKeys = Object.keys(merged);
+        if (
+          prevKeys.length === mergedKeys.length &&
+          mergedKeys.every((k) => prev.holidays[k] === merged[k])
+        ) {
+          return prev;
+        }
+        const next: WorkspaceState = { ...prev, holidays: merged };
+        saveLocalWorkspace(next);
+        return next;
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [workspace.year]);
+
+  // Initial remote pull, realtime subscription, + 15s polling & focus fallback (for wallboard/firewall resilience)
   useEffect(() => {
     if (!isSupabaseConfigured(supabaseConfig)) {
       setSyncStatus('local');
@@ -147,7 +231,9 @@ export function App() {
     setSyncStatus('syncing');
     setSyncMessage('클라우드 연결 중...');
 
-    void fetchRemoteWorkspace(supabaseConfig).then((res) => {
+    const syncFromRemote = async (isInitial: boolean) => {
+      if (isDirtyPendingPushRef.current) return;
+      const res = await fetchRemoteWorkspace(supabaseConfig);
       if (cancelled) return;
       if (res.error) {
         setSyncStatus('error');
@@ -155,30 +241,74 @@ export function App() {
         return;
       }
       if (res.passcodeHash) {
-        const savedOk = sessionStorage.getItem(`pass_ok_${supabaseConfig.workspaceId}`);
-        if (savedOk !== res.passcodeHash) {
-          setRequiredPassHash(res.passcodeHash);
-          setPasscodeLocked(true);
+        setRequiredPassHash(res.passcodeHash);
+        try {
+          const savedOk = localStorage.getItem(`hwaseong_edit_ok_${supabaseConfig.workspaceId}`);
+          setEditUnlocked(savedOk === res.passcodeHash);
+        } catch {
+          setEditUnlocked(false);
         }
+      } else if (isInitial) {
+        setRequiredPassHash('');
+        setEditUnlocked(true);
       }
+
       if (res.state) {
-        setWorkspace(res.state);
-        saveLocalWorkspace(res.state);
+        if (
+          isInitial ||
+          (res.state.updatedAt &&
+            res.state.updatedAt !== ignoreNextRemoteRef.current &&
+            res.state.updatedAt > latestUpdatedAtRef.current)
+        ) {
+          latestUpdatedAtRef.current = res.state.updatedAt;
+          setWorkspace(res.state);
+          saveLocalWorkspace(res.state);
+          if (!isInitial) {
+            showToast(`${res.state.updatedBy ?? '다른 기기'}의 변경사항이 자동 반영되었습니다.`);
+          }
+        }
+        setSyncStatus('connected');
+        setSyncMessage('실시간 자동저장됨');
+      } else if (isInitial) {
+        // First-time empty cloud DB: seed it automatically with current local workspace
+        const currentLocal = loadLocalWorkspace();
+        if (currentLocal) {
+          await saveRemoteWorkspace(supabaseConfig, currentLocal);
+        }
+        setSyncStatus('connected');
+        setSyncMessage('실시간 자동저장됨');
       }
-      setSyncStatus('connected');
-      setSyncMessage('실시간 동기화 연결됨');
-    });
+    };
+
+    void syncFromRemote(true);
 
     const unsub = subscribeRemoteWorkspace(supabaseConfig, (remoteState) => {
       if (remoteState.updatedAt === ignoreNextRemoteRef.current) return;
+      if (isDirtyPendingPushRef.current) return;
+      latestUpdatedAtRef.current = remoteState.updatedAt;
       setWorkspace(remoteState);
       saveLocalWorkspace(remoteState);
       showToast(`${remoteState.updatedBy ?? '다른 담당자'}가 일정을 업데이트했습니다.`);
     });
 
+    const pollTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void syncFromRemote(false);
+      }
+    }, 15000);
+
+    const onFocusOrOnline = () => {
+      void syncFromRemote(false);
+    };
+    window.addEventListener('focus', onFocusOrOnline);
+    window.addEventListener('online', onFocusOrOnline);
+
     return () => {
       cancelled = true;
       unsub();
+      window.clearInterval(pollTimer);
+      window.removeEventListener('focus', onFocusOrOnline);
+      window.removeEventListener('online', onFocusOrOnline);
     };
   }, [supabaseConfig, showToast]);
 
@@ -365,6 +495,58 @@ export function App() {
     }, '주간·일별 특이사항 메모를 저장했습니다.');
   };
 
+  const handleSaveSingleDateMemo = (date: string, memo: string) => {
+    commitWorkspace((prev) => {
+      const nextDaily = { ...(prev.dailyNotes ?? {}) };
+      if (memo.trim()) nextDaily[date] = memo.trim();
+      else delete nextDaily[date];
+      return { ...prev, dailyNotes: nextDaily };
+    }, memo.trim() ? '날짜 옆 메모를 저장했습니다.' : '해당 날짜 메모를 삭제했습니다.');
+  };
+
+  const handleSyncKoreanHolidays = async () => {
+    const res = await fetchKoreanHolidays(workspace.year);
+    commitWorkspace(
+      (prev) => ({
+        ...prev,
+        holidays: { ...res.holidays, ...prev.holidays },
+      }),
+      res.source === 'builtin'
+        ? `${workspace.year}년 내장 한국 공휴일(${res.fetchedCount}일)을 반영했습니다.`
+        : `${workspace.year}년 최신 한국 공휴일(${res.fetchedCount}일)을 자동 연동했습니다.`,
+    );
+  };
+
+  const handleAddHoliday = (date: string, name: string) => {
+    if (!date || !name.trim()) return;
+    commitWorkspace(
+      (prev) => ({
+        ...prev,
+        holidays: { ...prev.holidays, [date]: name.trim() },
+      }),
+      `${date} 공휴일(${name.trim()})을 추가했습니다.`,
+    );
+  };
+
+  const handleDeleteHoliday = (date: string) => {
+    commitWorkspace((prev) => {
+      const nextH = { ...prev.holidays };
+      delete nextH[date];
+      return { ...prev, holidays: nextH };
+    }, `${date} 공휴일 표시를 제거했습니다.`);
+  };
+
+  const handleResetYearHolidays = () => {
+    const builtin = getBuiltinKoreanHolidays(workspace.year);
+    commitWorkspace(
+      (prev) => ({
+        ...prev,
+        holidays: builtin,
+      }),
+      `${workspace.year}년 기본 한국 공휴일로 복원했습니다.`,
+    );
+  };
+
   const handleUpdateSettings = (nextSettings: ScheduleSettings) => {
     commitWorkspace((prev) => ({
       ...prev,
@@ -428,12 +610,31 @@ export function App() {
     saveSupabaseConfig(cfg);
     setSupabaseConfig(cfg);
     if (passcode !== undefined) {
-      commitWorkspace((prev) => ({
+      const trimmed = passcode.trim();
+      if (trimmed) {
+        const h = await hashPasscode(trimmed);
+        setRequiredPassHash(h);
+        setEditUnlocked(true);
+        try {
+          localStorage.setItem(`hwaseong_edit_ok_${cfg.workspaceId}`, h);
+        } catch {
+          // ignore
+        }
+      } else {
+        setRequiredPassHash('');
+        setEditUnlocked(true);
+        try {
+          localStorage.removeItem(`hwaseong_edit_ok_${cfg.workspaceId}`);
+        } catch {
+          // ignore
+        }
+      }
+      applyWorkspaceCommit((prev) => ({
         ...prev,
-        settings: { ...prev.settings, centerPasscode: passcode },
+        settings: { ...prev.settings, centerPasscode: trimmed },
       }));
     }
-    showToast('클라우드 동기화 설정을 저장했습니다.');
+    showToast('클라우드 동기화 및 편집 비밀번호 설정을 저장했습니다.');
   };
 
   const handlePushToCloud = async () => {
@@ -488,50 +689,36 @@ export function App() {
     e.preventDefault();
     const h = await hashPasscode(passInput);
     if (h && h === requiredPassHash) {
-      sessionStorage.setItem(`pass_ok_${supabaseConfig.workspaceId}`, h);
-      setPasscodeLocked(false);
+      try {
+        localStorage.setItem(`hwaseong_edit_ok_${supabaseConfig.workspaceId}`, h);
+      } catch {
+        // ignore
+      }
+      setEditUnlocked(true);
+      setPassModalOpen(false);
+      setPassInput('');
       setPassError('');
+      if (pendingCommitRef.current) {
+        const pending = pendingCommitRef.current;
+        pendingCommitRef.current = null;
+        applyWorkspaceCommit(pending.updater, pending.notifyMsg);
+      } else {
+        showToast('편집 권한이 활성화되었습니다. 이 기기에서는 새로고침해도 유지됩니다.');
+      }
     } else {
-      setPassError('공용 비밀번호가 일치하지 않습니다.');
+      setPassError('센터 공용 비밀번호가 일치하지 않습니다.');
     }
   };
 
-  // Passcode Gate Screen
-  if (passcodeLocked) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4">
-        <form
-          onSubmit={(e) => void handleUnlockPasscode(e)}
-          className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-6 shadow-xl"
-        >
-          <div className="mb-4 flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 text-white">
-              <KeyRound className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-base font-extrabold text-slate-900">화성체험센터 시간표</h1>
-              <p className="text-xs text-slate-500">센터 공용 비밀번호를 입력해 주세요.</p>
-            </div>
-          </div>
-          <input
-            type="password"
-            value={passInput}
-            onChange={(e) => setPassInput(e.target.value)}
-            placeholder="공용 비밀번호"
-            autoFocus
-            className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
-          />
-          {passError && <p className="mt-2 text-xs font-semibold text-red-600">{passError}</p>}
-          <button
-            type="submit"
-            className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-xl bg-blue-600 py-2.5 text-sm font-bold text-white hover:bg-blue-700"
-          >
-            <Lock className="h-4 w-4" /> 입장하기
-          </button>
-        </form>
-      </div>
-    );
-  }
+  const handleLockEditing = () => {
+    try {
+      localStorage.removeItem(`hwaseong_edit_ok_${supabaseConfig.workspaceId}`);
+    } catch {
+      // ignore
+    }
+    setEditUnlocked(false);
+    showToast('조회 전용 모드로 잠금했습니다. 수정 시 비밀번호를 다시 입력합니다.');
+  };
 
   const navItems: Array<{ key: TabKey; label: string; shortLabel: string; icon: React.ReactNode; badge?: number }> = [
     { key: 'monthly', label: '월간 시간표', shortLabel: '시간표', icon: <Calendar className="h-4 w-4" /> },
@@ -610,26 +797,57 @@ export function App() {
             })}
           </nav>
 
-          {/* Sync Status Pill */}
-          <button
-            type="button"
-            onClick={() => setActiveTab('data')}
-            className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
-              syncStatus === 'connected'
-                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                : syncStatus === 'error'
-                  ? 'border-red-200 bg-red-50 text-red-700'
-                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            {syncStatus === 'connected' ? (
-              <Cloud className="h-3.5 w-3.5" />
-            ) : (
-              <CloudOff className="h-3.5 w-3.5" />
+          {/* Right Status Pills: Edit Lock + Cloud Sync */}
+          <div className="flex shrink-0 items-center gap-1.5">
+            {requiredPassHash && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (editUnlocked) {
+                    handleLockEditing();
+                  } else {
+                    pendingCommitRef.current = null;
+                    setPassInput('');
+                    setPassError('');
+                    setPassModalOpen(true);
+                  }
+                }}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                  editUnlocked
+                    ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100'
+                    : 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                }`}
+                title={
+                  editUnlocked
+                    ? '현재 편집 가능 상태 (클릭 시 조회 전용으로 잠금)'
+                    : '현재 조회 전용 상태 (클릭하여 편집 비밀번호 입력)'
+                }
+              >
+                {editUnlocked ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+                <span className="hidden sm:inline">{editUnlocked ? '편집 가능' : '조회 전용'}</span>
+              </button>
             )}
-            <span className="hidden sm:inline">{syncMessage}</span>
-            <span className="sm:hidden">{syncStatus === 'connected' ? '동기화' : '로컬'}</span>
-          </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('data')}
+              className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-bold transition ${
+                syncStatus === 'connected'
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : syncStatus === 'error'
+                    ? 'border-red-200 bg-red-50 text-red-700'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100'
+              }`}
+            >
+              {syncStatus === 'connected' ? (
+                <Cloud className="h-3.5 w-3.5" />
+              ) : (
+                <CloudOff className="h-3.5 w-3.5" />
+              )}
+              <span className="hidden sm:inline">{syncMessage}</span>
+              <span className="sm:hidden">{syncStatus === 'connected' ? '동기화' : '로컬'}</span>
+            </button>
+          </div>
         </div>
       </header>
 
@@ -663,6 +881,7 @@ export function App() {
             onAddLeave={handleAddLeave}
             onDeleteLeave={handleDeleteLeave}
             onSaveNotes={handleSaveNotes}
+            onSaveSingleDateMemo={handleSaveSingleDateMemo}
             onAutoAssignMonth={handleAutoAssignMonth}
             onAutoAssignFromDate={handleAutoAssignFromDate}
             onAutoAssignAll={handleAutoAssignAll}
@@ -739,6 +958,10 @@ export function App() {
             onPushToCloud={handlePushToCloud}
             onPullFromCloud={handlePullFromCloud}
             onDisconnectCloud={handleDisconnectCloud}
+            onSyncKoreanHolidays={handleSyncKoreanHolidays}
+            onAddHoliday={handleAddHoliday}
+            onDeleteHoliday={handleDeleteHoliday}
+            onResetYearHolidays={handleResetYearHolidays}
           />
         )}
       </main>
@@ -792,6 +1015,76 @@ export function App() {
           onSave={handleSaveCohort}
           onDelete={handleDeleteCohort}
         />
+      )}
+
+      {/* Edit-Only Passcode Modal */}
+      {passModalOpen && (
+        <div
+          className="fixed top-0 right-0 bottom-0 left-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          onClick={() => {
+            pendingCommitRef.current = null;
+            setPassModalOpen(false);
+          }}
+        >
+          <form
+            onSubmit={(e) => void handleUnlockPasscode(e)}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
+          >
+            <div className="mb-3 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-600 text-white">
+                  <KeyRound className="h-4 w-4" />
+                </div>
+                <div>
+                  <h2 className="text-sm font-extrabold text-slate-900">편집 권한 확인</h2>
+                  <p className="text-[11px] text-slate-500">
+                    조회는 자유롭고, 수정/저장 시에만 1회 입력합니다.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  pendingCommitRef.current = null;
+                  setPassModalOpen(false);
+                }}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <input
+              type="password"
+              value={passInput}
+              onChange={(e) => setPassInput(e.target.value)}
+              placeholder="센터 공용 비밀번호 입력"
+              autoFocus
+              className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+            />
+            {passError && <p className="mt-2 text-xs font-semibold text-red-600">{passError}</p>}
+
+            <div className="mt-4 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  pendingCommitRef.current = null;
+                  setPassModalOpen(false);
+                }}
+                className="rounded-xl border border-slate-300 px-3.5 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+              >
+                취소
+              </button>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-600 px-4 py-2 text-xs font-bold text-white hover:bg-blue-700"
+              >
+                <Unlock className="h-3.5 w-3.5" /> 확인 후 저장
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Toast Banner */}

@@ -121,6 +121,7 @@ interface CompactMonthSheetProps {
   onEditCohort: (c: Cohort) => void;
   onAddCohort: (date: string, room: RoomId) => void;
   onOpenWeekLeaveMemo: (week: WeekBlock, label: string) => void;
+  onEditDateMemo: (date: string) => void;
   onAutoAssignFromDate: (fromDate: string, label: string) => void;
   onToggleLockWeek: (dates: string[], lock: boolean) => void;
 }
@@ -142,6 +143,7 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
   onEditCohort,
   onAddCohort,
   onOpenWeekLeaveMemo,
+  onEditDateMemo,
   onAutoAssignFromDate,
   onToggleLockWeek,
 }) => {
@@ -248,7 +250,7 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
             </div>
           ) : (
             <span className="hidden rounded bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-500 ring-1 ring-slate-200 sm:inline">
-              칸 클릭: 일정 수정 · 우측 클릭: 휴가/메모 입력
+              칸 클릭: 일정 수정 · 날짜 클릭: 날짜 옆 메모 · 우측 클릭: 휴가 입력
             </span>
           )}
         </div>
@@ -376,8 +378,7 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                 week.allDates.flatMap((d) => cellIndex.get(`${r}|${d}`) ?? []),
               );
               const allLocked = weekAllCohorts.length > 0 && weekAllCohorts.every((c) => c.locked);
-              const hasAnyDailyNote = week.weekdays.some((d) => Boolean(dailyNotes[d]?.trim()));
-              const extraRows = (hasAnyDailyNote ? 1 : 0) + (weekendCohorts.length > 0 ? 1 : 0);
+              const extraRows = weekendCohorts.length > 0 ? 1 : 0;
               const rightColSpan = 1 + ROOMS.length + extraRows;
               const wNote = weeklyNotes[week.monday] ?? '';
 
@@ -427,26 +428,46 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                       const dMonth = Number(d.slice(5, 7));
                       const dDay = Number(d.slice(8, 10));
                       const holiday = holidays[d];
+                      const memo = dailyNotes[d]?.trim() ?? '';
                       const isOther = dMonth !== selectedMonth;
                       return (
                         <td
                           key={d}
                           colSpan={3}
-                          className={`border-r-2 border-b border-slate-700 px-1 py-0 ${
-                            isOther ? 'bg-slate-200/50 text-slate-400' : 'bg-white text-slate-900'
+                          onClick={() => onEditDateMemo(d)}
+                          className={`group/dt cursor-pointer border-r-2 border-b border-slate-700 px-1 py-0 transition hover:bg-amber-50/70 ${
+                            holiday
+                              ? 'bg-rose-50/80 text-rose-700'
+                              : isOther
+                                ? 'bg-slate-200/50 text-slate-400'
+                                : 'bg-white text-slate-900'
                           }`}
+                          title={
+                            memo
+                              ? `${dMonth}/${dDay}일 메모: ${memo} (클릭하여 수정)`
+                              : `${dMonth}/${dDay}일 클릭하여 날짜 옆 메모 추가`
+                          }
                         >
-                          <div className="flex items-center justify-between gap-1">
+                          <div className="flex items-center gap-1 overflow-hidden">
                             <span
-                              className={`text-[10px] font-extrabold ${
+                              className={`shrink-0 text-[10px] font-extrabold ${
                                 holiday ? 'text-rose-600' : ''
                               }`}
                             >
                               {isOther ? `${dMonth}/${dDay}일` : `${dDay}일`}
                             </span>
                             {holiday && (
-                              <span className="truncate rounded bg-rose-100 px-1 text-[9px] font-bold text-rose-700">
+                              <span className="shrink-0 rounded bg-rose-100 px-1 text-[9px] font-bold leading-[13px] text-rose-700">
                                 {holiday}
+                              </span>
+                            )}
+                            {memo ? (
+                              <span className="min-w-0 flex-1 truncate rounded bg-amber-100/90 px-1 text-[9px] font-bold leading-[13px] text-amber-900">
+                                {memo}
+                              </span>
+                            ) : (
+                              <span className="no-print ml-auto hidden shrink-0 text-[8px] font-semibold text-slate-400 group-hover/dt:inline">
+                                +메모
                               </span>
                             )}
                           </div>
@@ -670,35 +691,6 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                       </tr>
                     );
                   })}
-
-                  {/* Optional Daily Memo Row */}
-                  {hasAnyDailyNote && (
-                    <tr
-                      className={`${
-                        weekendCohorts.length === 0
-                          ? 'border-b-2 border-slate-800'
-                          : 'border-b border-slate-300'
-                      } bg-yellow-50/40 text-[9px]`}
-                    >
-                      <td
-                        colSpan={2}
-                        className="border-r-2 border-slate-700 px-0.5 py-0 text-center font-bold text-slate-500"
-                      >
-                        메모
-                      </td>
-                      {week.weekdays.map((d) => (
-                        <td
-                          key={d}
-                          colSpan={3}
-                          onClick={() => onOpenWeekLeaveMemo(week, `${selectedMonth}월 ${wIdx + 1}주차`)}
-                          className="cursor-pointer truncate border-r-2 border-slate-700 px-1 py-0 font-medium text-slate-700 hover:bg-yellow-100/60"
-                          title={dailyNotes[d] || '클릭하여 메모 입력'}
-                        >
-                          {dailyNotes[d] ?? ''}
-                        </td>
-                      ))}
-                    </tr>
-                  )}
 
                   {/* Conditional 1-Line Weekend Bar */}
                   {weekendCohorts.length > 0 && (

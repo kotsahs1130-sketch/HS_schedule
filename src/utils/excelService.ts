@@ -23,6 +23,7 @@ import {
   formatShortLeaveTag,
   formatShortMemberName,
 } from '../components/CompactMonthSheet';
+import { PeriodProgressSummary } from './periodStats';
 
 const KNOWN_CATEGORY_MAP: Array<[RegExp, CourseCategory]> = [
   [/^버신\s*10/i, '버신10'],
@@ -357,14 +358,16 @@ export function exportScheduleToExcel(workspace: WorkspaceState, singleMonth?: n
       if (wNote) leaveLines.push(`※ ${wNote}`);
       const rightSummaryText = leaveLines.join('\n');
 
-      // Date header row
+      // Date header row (date + holiday & daily memo right beside the date)
       const dateRow: (string | number)[] = ['', ''];
       for (const dt of week.weekdays) {
         const dayNum = Number(dt.slice(8, 10));
         const mNum = Number(dt.slice(5, 7));
         const holiday = workspace.holidays[dt] ?? '';
+        const memo = dailyNotes[dt]?.trim() ?? '';
+        const sideText = [holiday, memo].filter(Boolean).join(' · ');
         dateRow.push(mNum === month ? `${dayNum}일` : `${mNum}/${dayNum}일`);
-        dateRow.push(holiday);
+        dateRow.push(sideText);
         dateRow.push('');
       }
       dateRow.push(rightSummaryText);
@@ -397,22 +400,6 @@ export function exportScheduleToExcel(workspace: WorkspaceState, singleMonth?: n
         const teamSummary = roomWeekTeams.join('>');
         const roomLabel = room === '관제동' ? '관제동' : room.replace('강의실', '');
         aoa.push([teamSummary, roomLabel, ...dayCells, '']);
-      }
-
-      // Optional daily memo row
-      const hasDailyMemo = week.weekdays.some((dt) => Boolean(dailyNotes[dt]?.trim()));
-      if (hasDailyMemo) {
-        const memoRow: (string | number)[] = ['', '메모'];
-        for (const dt of week.weekdays) {
-          memoRow.push(dailyNotes[dt]?.trim() ?? '', '', '');
-        }
-        memoRow.push('');
-        const memoRowIdx = aoa.length;
-        aoa.push(memoRow);
-        for (let d = 0; d < 5; d++) {
-          const c = 2 + d * 3;
-          merges.push({ s: { r: memoRowIdx, c }, e: { r: memoRowIdx, c: c + 2 } });
-        }
       }
 
       // Conditional weekend 1-line bar if Saturday/Sunday has courses
@@ -525,4 +512,84 @@ export function exportScheduleToExcel(workspace: WorkspaceState, singleMonth?: n
 
   const suffix = singleMonth ? `${workspace.year}년_${singleMonth}월` : `${workspace.year}년_전체`;
   XLSX.writeFile(wb, `화성체험센터_시간표_${suffix}.xlsx`);
+}
+
+export function exportPeriodStatsToExcel(year: number, summary: PeriodProgressSummary): void {
+  const wb = XLSX.utils.book_new();
+  const modeLabel =
+    summary.mode === 'cutoff'
+      ? `${year}년 기준일 누적 진행률 (${summary.startDate} ~ ${summary.endDate})`
+      : `${year}년 지정 기간 실적 (${summary.startDate} ~ ${summary.endDate})`;
+
+  const overviewRows: (string | number)[][] = [
+    [modeLabel],
+    [],
+    ['구분', '선택 기간/누적 실적', '연간 전체 계획', '잔여', '진행률(%)'],
+    [
+      '교육일수(일)',
+      summary.periodDays,
+      summary.annualTotalDays,
+      summary.remainingDays,
+      `${summary.daysProgressPct}%`,
+    ],
+    [
+      '교육인원(명)',
+      summary.periodTrainees,
+      summary.annualTotalTrainees,
+      summary.remainingTrainees,
+      `${summary.traineesProgressPct}%`,
+    ],
+    [
+      '완료 기수(기)',
+      summary.completedCohorts,
+      summary.annualTotalCohorts,
+      summary.remainingCohorts,
+      `${summary.cohortsProgressPct}%`,
+    ],
+    ['진행중/걸친 기수(기)', summary.inProgressCohorts, '-', '-', '-'],
+    [],
+    ['[과정별 진행 실적]'],
+    ['과정', '기간 일수', '연간 일수', '진행률(%)', '기간 인원(명)', '연간 인원(명)', '완료 기수', '진행중 기수', '연간 기수'],
+    ...summary.byCategory.map((c) => [
+      c.category,
+      c.periodDays,
+      c.annualDays,
+      `${c.progressPct}%`,
+      c.periodTrainees,
+      c.annualTrainees,
+      c.completedCohorts,
+      c.activeCohorts,
+      c.annualCohorts,
+    ]),
+    [],
+    ['[팀별 기간 실적]'],
+    ['팀명', '기간 일수', '연간 일수', '기간 비중(%)', '버스 일수', '버스 기수', '합반 일수', '주말 일수', '담당 인원(명)'],
+    ...summary.byTeam.map((t) => [
+      t.teamName,
+      t.periodDays,
+      t.annualDays,
+      `${t.sharePct}%`,
+      t.busDays,
+      t.busCohorts,
+      t.mergedTaxiDays,
+      t.weekendDays,
+      t.periodTrainees,
+    ]),
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(overviewRows);
+  ws['!cols'] = [
+    { wch: 18 },
+    { wch: 16 },
+    { wch: 14 },
+    { wch: 13 },
+    { wch: 15 },
+    { wch: 15 },
+    { wch: 11 },
+    { wch: 11 },
+    { wch: 14 },
+  ];
+  XLSX.utils.book_append_sheet(wb, ws, '기간별_진행통계');
+
+  XLSX.writeFile(wb, `화성체험센터_진행통계_${summary.startDate}_${summary.endDate}.xlsx`);
 }

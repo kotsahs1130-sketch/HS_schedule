@@ -27,6 +27,7 @@ import { getCategoryChipStyle, getRoomMeta, getTeamPalette } from '../utils/them
 import { getActiveMembers } from '../data/default2027';
 import { CompactMonthSheet } from './CompactMonthSheet';
 import { QuickLeaveMemoModal } from './QuickLeaveMemoModal';
+import { QuickDateMemoModal } from './QuickDateMemoModal';
 
 interface MonthlyTimetableViewProps {
   year: number;
@@ -45,6 +46,7 @@ interface MonthlyTimetableViewProps {
   onAddLeave: (leave: LeaveEntry, reassignAfter: boolean) => void;
   onDeleteLeave: (leaveId: string, reassignAfter: boolean) => void;
   onSaveNotes: (weekMonday: string, weeklyNote: string, dailyNotes: Record<string, string>) => void;
+  onSaveSingleDateMemo: (date: string, memo: string) => void;
   onAutoAssignMonth: (month: number) => void;
   onAutoAssignFromDate: (fromDate: string, label: string) => void;
   onAutoAssignAll: () => void;
@@ -68,6 +70,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
   onAddLeave,
   onDeleteLeave,
   onSaveNotes,
+  onSaveSingleDateMemo,
   onAutoAssignMonth,
   onAutoAssignFromDate,
   onAutoAssignAll,
@@ -80,6 +83,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
   const [selectedMobileWeekIdx, setSelectedMobileWeekIdx] = useState<number>(0);
   const [leaveModalWeek, setLeaveModalWeek] = useState<{ week: WeekBlock; label: string } | null>(null);
+  const [memoModalDate, setMemoModalDate] = useState<string | null>(null);
 
   const handleToggleFullscreen = () => {
     const next = !isFullscreen;
@@ -517,15 +521,24 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
                     className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm"
                   >
                     <div
-                      className={`flex items-center justify-between border-b px-3.5 py-2 ${
-                        isWknd ? 'border-indigo-100 bg-indigo-50/70' : 'border-slate-100 bg-slate-50'
+                      className={`flex items-center justify-between gap-2 border-b px-3.5 py-2 ${
+                        holiday
+                          ? 'border-rose-100 bg-rose-50/70'
+                          : isWknd
+                            ? 'border-indigo-100 bg-indigo-50/70'
+                            : 'border-slate-100 bg-slate-50'
                       }`}
                     >
-                      <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setMemoModalDate(d)}
+                        className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-left"
+                        title="클릭하여 날짜 옆 메모 입력/수정"
+                      >
                         <span
                           className={`text-sm font-bold ${
-                            dow === 0
-                              ? 'text-red-600'
+                            holiday || dow === 0
+                              ? 'text-rose-600'
                               : dow === 6
                                 ? 'text-blue-600'
                                 : 'text-slate-900'
@@ -538,11 +551,18 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
                             {holiday}
                           </span>
                         )}
-                      </div>
+                        {dailyNotes[d]?.trim() ? (
+                          <span className="truncate rounded-md bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-900">
+                            {dailyNotes[d]}
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-semibold text-slate-400">+메모</span>
+                        )}
+                      </button>
                       <button
                         type="button"
                         onClick={() => onAddCohort(d)}
-                        className="rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200"
+                        className="shrink-0 rounded-md bg-white px-2 py-0.5 text-[11px] font-semibold text-slate-600 ring-1 ring-slate-200"
                       >
                         + 추가
                       </button>
@@ -617,6 +637,7 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
           onEditCohort={onEditCohort}
           onAddCohort={(d, r) => onAddCohort(d, r)}
           onOpenWeekLeaveMemo={(week, label) => setLeaveModalWeek({ week, label })}
+          onEditDateMemo={(d) => setMemoModalDate(d)}
           onAutoAssignFromDate={onAutoAssignFromDate}
           onToggleLockWeek={onToggleLockWeek}
         />
@@ -703,17 +724,24 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
                         const dayNum = Number(d.slice(8, 10));
                         const dowName = getWeekdayName(getDayOfWeek(d));
                         const holiday = holidays[d];
+                        const memo = dailyNotes[d]?.trim() ?? '';
                         const dayLeaves = leavesByDate.get(d) ?? [];
                         const isOtherMonth = dayMonth !== selectedMonth;
 
                         return (
                           <th
                             key={d}
-                            className={`border-r border-slate-200 px-2.5 py-2 text-left align-top last:border-r-0 ${
-                              isOtherMonth ? 'bg-slate-100/70' : ''
+                            onClick={() => setMemoModalDate(d)}
+                            className={`group/dth cursor-pointer border-r border-slate-200 px-2.5 py-2 text-left align-top transition last:border-r-0 hover:bg-amber-50/60 ${
+                              holiday
+                                ? 'bg-rose-50/70'
+                                : isOtherMonth
+                                  ? 'bg-slate-100/70'
+                                  : ''
                             }`}
+                            title={memo ? `메모: ${memo} (클릭하여 수정)` : '클릭하여 날짜 옆 메모 입력'}
                           >
-                            <div className="flex items-center justify-between gap-1">
+                            <div className="flex flex-wrap items-center gap-1">
                               <span
                                 className={`text-xs font-bold ${
                                   holiday
@@ -728,6 +756,15 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
                               {holiday && (
                                 <span className="truncate rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-bold text-rose-700">
                                   {holiday}
+                                </span>
+                              )}
+                              {memo ? (
+                                <span className="truncate rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-900">
+                                  {memo}
+                                </span>
+                              ) : (
+                                <span className="ml-auto hidden text-[10px] font-medium text-slate-400 group-hover/dth:inline">
+                                  +메모
                                 </span>
                               )}
                             </div>
@@ -879,6 +916,17 @@ export const MonthlyTimetableView: React.FC<MonthlyTimetableViewProps> = ({
           onAddLeave={onAddLeave}
           onDeleteLeave={onDeleteLeave}
           onSaveNotes={onSaveNotes}
+        />
+      )}
+
+      {/* Quick Single-Date Memo Modal (shown next to the date!) */}
+      {memoModalDate && (
+        <QuickDateMemoModal
+          date={memoModalDate}
+          initialMemo={dailyNotes[memoModalDate] ?? ''}
+          holidayName={holidays[memoModalDate]}
+          onClose={() => setMemoModalDate(null)}
+          onSave={onSaveSingleDateMemo}
         />
       )}
     </div>

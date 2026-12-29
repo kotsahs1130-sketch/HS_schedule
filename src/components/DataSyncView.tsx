@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
 import {
+  CalendarHeart,
   Check,
   Cloud,
   CloudOff,
@@ -9,7 +10,10 @@ import {
   FileSpreadsheet,
   FolderSync,
   KeyRound,
+  Plus,
+  RefreshCw,
   RotateCcw,
+  Trash2,
   Upload,
 } from 'lucide-react';
 import { SupabaseConfig, WorkspaceState } from '../types/schedule';
@@ -52,6 +56,10 @@ interface DataSyncViewProps {
   onPushToCloud: () => Promise<void>;
   onPullFromCloud: () => Promise<void>;
   onDisconnectCloud: () => void;
+  onSyncKoreanHolidays: () => Promise<void>;
+  onAddHoliday: (date: string, name: string) => void;
+  onDeleteHoliday: (date: string) => void;
+  onResetYearHolidays: () => void;
 }
 
 export const DataSyncView: React.FC<DataSyncViewProps> = ({
@@ -71,6 +79,10 @@ export const DataSyncView: React.FC<DataSyncViewProps> = ({
   onPushToCloud,
   onPullFromCloud,
   onDisconnectCloud,
+  onSyncKoreanHolidays,
+  onAddHoliday,
+  onDeleteHoliday,
+  onResetYearHolidays,
 }) => {
   const excelInputRef = useRef<HTMLInputElement>(null);
   const jsonInputRef = useRef<HTMLInputElement>(null);
@@ -84,6 +96,14 @@ export const DataSyncView: React.FC<DataSyncViewProps> = ({
   const [workspaceId, setWorkspaceId] = useState(supabaseConfig.workspaceId || 'hwaseong-2027');
   const [passcodeInput, setPasscodeInput] = useState(workspace.settings.centerPasscode ?? '');
   const [copiedSql, setCopiedSql] = useState(false);
+
+  const [newHolidayDate, setNewHolidayDate] = useState(`${workspace.year}-01-01`);
+  const [newHolidayName, setNewHolidayName] = useState('');
+  const [syncingHolidays, setSyncingHolidays] = useState(false);
+
+  const sortedHolidays = Object.entries(workspace.holidays ?? {}).sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
 
   const handleExcelFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -400,13 +420,13 @@ export const DataSyncView: React.FC<DataSyncViewProps> = ({
             <div>
               <label className="mb-1 flex items-center gap-1 text-xs font-semibold text-slate-700">
                 <KeyRound className="h-3.5 w-3.5 text-slate-400" />
-                공용 비밀번호 (선택)
+                편집용 센터 비밀번호 (선택)
               </label>
               <input
                 type="text"
                 value={passcodeInput}
                 onChange={(e) => setPasscodeInput(e.target.value)}
-                placeholder="비워두면 바로 입장"
+                placeholder="예: 1234 (조회는 자유, 수정 시 1회 입력)"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium focus:border-blue-500 focus:outline-none"
               />
             </div>
@@ -458,7 +478,7 @@ export const DataSyncView: React.FC<DataSyncViewProps> = ({
         {/* Setup SQL Guide */}
         <details className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
           <summary className="cursor-pointer text-xs font-bold text-slate-800">
-            Supabase 테이블 생성 SQL 및 GitHub Pages 배포 가이드 펼쳐보기
+            Supabase 테이블 생성 SQL 및 GitHub Pages 자동 연동 가이드 펼쳐보기
           </summary>
           <div className="mt-3 space-y-3 text-xs text-slate-600">
             <ol className="list-decimal space-y-1 pl-4">
@@ -466,10 +486,10 @@ export const DataSyncView: React.FC<DataSyncViewProps> = ({
                 <strong>Supabase 무료 프로젝트 생성</strong> 후 좌측 <code>SQL Editor</code>에 아래 SQL을 붙여넣고 <code>Run</code>을 클릭합니다.
               </li>
               <li>
-                <code>Project Settings → API</code>에서 <strong>Project URL</strong>과 <strong>anon public key</strong>를 복사해 위 입력란에 넣거나 GitHub 저장소의 <code>Settings → Secrets → Actions</code>에 <code>VITE_SUPABASE_URL</code>, <code>VITE_SUPABASE_ANON_KEY</code>로 등록합니다.
+                <code>Project Settings → API</code>에서 <strong>Project URL</strong>과 <strong>anon public key</strong>를 복사해 위 입력란에 넣거나 GitHub 저장소의 <code>Settings → Secrets → Actions</code>에 <code>VITE_SUPABASE_URL</code>, <code>VITE_SUPABASE_ANON_KEY</code>로 등록하면 전자칠판·핸드폰 어디서나 별도 설정 없이 자동 연결됩니다.
               </li>
               <li>
-                GitHub 저장소의 <code>Settings → Pages → Source</code>를 <strong>GitHub Actions</strong>로 선택하면 <code>main</code> 브랜치 푸시 시 자동 배포됩니다.
+                실시간 WebSocket과 함께 15초 주기 자동 동기화·화면 복귀 동기화가 함께 동작해 전자칠판·핸드폰 어디서 수정해도 전체 기기에 자동 저장됩니다.
               </li>
             </ol>
 
@@ -488,6 +508,101 @@ export const DataSyncView: React.FC<DataSyncViewProps> = ({
             </div>
           </div>
         </details>
+      </div>
+
+      {/* SECTION 3: 한국 공휴일 자동 연동 & 센터 자체 휴일 관리 */}
+      <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-100 text-rose-700">
+              <CalendarHeart className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                한국 공휴일 자동 연동 ({workspace.year}년 · 총 {sortedHolidays.length}일)
+              </h2>
+              <p className="text-xs text-slate-500">
+                대체공휴일·임시공휴일이 무료 한국 공휴일 데이터로 자동 반영되며, 센터 자체 휴일(창립기념일 등)도 추가할 수 있습니다.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={syncingHolidays}
+              onClick={async () => {
+                setSyncingHolidays(true);
+                try {
+                  await onSyncKoreanHolidays();
+                } finally {
+                  setSyncingHolidays(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-bold text-white shadow-sm hover:bg-rose-700 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${syncingHolidays ? 'animate-spin' : ''}`} />
+              한국 공휴일 최신화
+            </button>
+            <button
+              type="button"
+              onClick={onResetYearHolidays}
+              className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50"
+            >
+              기본 공휴일 복원
+            </button>
+          </div>
+        </div>
+
+        {/* Add Custom Center Holiday */}
+        <div className="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+          <input
+            type="date"
+            value={newHolidayDate}
+            onChange={(e) => setNewHolidayDate(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800"
+          />
+          <input
+            type="text"
+            value={newHolidayName}
+            onChange={(e) => setNewHolidayName(e.target.value)}
+            placeholder="휴일명 입력 (예: 창립기념일, 임시공휴일, 시설점검)"
+            className="min-w-[200px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 focus:border-rose-400 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              if (!newHolidayDate || !newHolidayName.trim()) return;
+              onAddHoliday(newHolidayDate, newHolidayName.trim());
+              setNewHolidayName('');
+            }}
+            className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-slate-800"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            휴일 추가
+          </button>
+        </div>
+
+        {/* Holiday List Chips */}
+        <div className="flex flex-wrap gap-2">
+          {sortedHolidays.map(([dt, name]) => (
+            <div
+              key={dt}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50/70 px-2.5 py-1 text-xs"
+            >
+              <span className="font-mono font-bold text-rose-700">{dt}</span>
+              <span className="font-bold text-slate-800">{name}</span>
+              <button
+                type="button"
+                onClick={() => onDeleteHoliday(dt)}
+                className="ml-0.5 rounded p-0.5 text-slate-400 hover:bg-rose-200/70 hover:text-rose-700"
+                title="이 공휴일 삭제"
+              >
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );

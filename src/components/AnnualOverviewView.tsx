@@ -1,12 +1,15 @@
-import React from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Award,
   Bus,
+  CalendarClock,
   CalendarRange,
   CheckCircle2,
   Download,
+  FileSpreadsheet,
   Sparkles,
+  TrendingUp,
   Users,
 } from 'lucide-react';
 import {
@@ -15,7 +18,10 @@ import {
   Team,
   TeamFairnessStats,
 } from '../types/schedule';
-import { getTeamPalette } from '../utils/themeUtils';
+import { getCategoryChipStyle, getTeamPalette } from '../utils/themeUtils';
+import { computePeriodProgress, PeriodMode } from '../utils/periodStats';
+import { exportPeriodStatsToExcel } from '../utils/excelService';
+import { formatDateISO } from '../utils/dateUtils';
 
 interface AnnualOverviewViewProps {
   year: number;
@@ -42,6 +48,48 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
 }) => {
   const teamMap = new Map(teams.map((t) => [t.id, t]));
 
+  // Default cutoff date: today if inside `year`, otherwise June 30 of `year`
+  const defaultCutoff = useMemo(() => {
+    const now = new Date();
+    if (now.getFullYear() === year) {
+      return formatDateISO(year, now.getMonth() + 1, now.getDate());
+    }
+    return `${year}-06-30`;
+  }, [year]);
+
+  const [periodMode, setPeriodMode] = useState<PeriodMode>('cutoff');
+  const [cutoffDate, setCutoffDate] = useState<string>(defaultCutoff);
+  const [rangeStart, setRangeStart] = useState<string>(`${year}-01-01`);
+  const [rangeEnd, setRangeEnd] = useState<string>(defaultCutoff);
+
+  const effectiveStart = periodMode === 'cutoff' ? `${year}-01-01` : rangeStart;
+  const effectiveEnd = periodMode === 'cutoff' ? cutoffDate : rangeEnd;
+
+  const periodStats = useMemo(
+    () => computePeriodProgress(cohorts, teams, periodMode, effectiveStart, effectiveEnd),
+    [cohorts, teams, periodMode, effectiveStart, effectiveEnd],
+  );
+
+  const applyPreset = (
+    nextMode: PeriodMode,
+    start: string,
+    end: string,
+  ) => {
+    setPeriodMode(nextMode);
+    if (nextMode === 'cutoff') {
+      setCutoffDate(end);
+    } else {
+      setRangeStart(start);
+      setRangeEnd(end);
+    }
+  };
+
+  const periodTeamDays = periodStats.byTeam.map((t) => t.periodDays);
+  const periodTeamSpread =
+    periodTeamDays.length > 0
+      ? Math.max(...periodTeamDays) - Math.min(...periodTeamDays)
+      : 0;
+
   const totalTrainees = cohorts.reduce((sum, c) => sum + c.trainees * c.dates.length, 0);
   const totalBusCohorts = cohorts.filter((c) => c.category === '버신10' || c.category === '버신5').length;
   const totalMergedCohorts = cohorts.filter((c) => c.isMergedTaxi).length;
@@ -61,6 +109,372 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
 
   return (
     <div className="space-y-5">
+      {/* Period Progress & Statistics Panel */}
+      <div className="rounded-2xl border border-blue-200 bg-white p-4 shadow-sm sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-3.5">
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white shadow-sm">
+              <TrendingUp className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-extrabold text-slate-900">
+                기간별 교육 진행률 및 실적 통계
+              </h2>
+              <p className="text-xs text-slate-500">
+                기준일까지의 누적 진행률 또는 원하는 기간(시작일~종료일)의 과정별·팀별 실적을 실시간으로 집계합니다.
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => exportPeriodStatsToExcel(year, periodStats)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100"
+          >
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            기간 통계 엑셀 다운로드
+          </button>
+        </div>
+
+        {/* Mode Tabs + Date Pickers + Quick Presets */}
+        <div className="mt-3.5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="inline-flex rounded-xl bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setPeriodMode('cutoff')}
+                className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
+                  periodMode === 'cutoff'
+                    ? 'bg-white text-blue-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                기준일 누적 진행률
+              </button>
+              <button
+                type="button"
+                onClick={() => setPeriodMode('range')}
+                className={`rounded-lg px-3 py-1 text-xs font-bold transition ${
+                  periodMode === 'range'
+                    ? 'bg-white text-blue-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                기간 지정 (시작~종료)
+              </button>
+            </div>
+
+            {periodMode === 'cutoff' ? (
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-bold text-slate-600">기준일:</span>
+                <input
+                  type="date"
+                  value={cutoffDate}
+                  onChange={(e) => setCutoffDate(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900 focus:border-blue-500 focus:outline-none"
+                />
+                <span className="text-[11px] text-slate-400">
+                  ({year}-01-01 ~ {cutoffDate})
+                </span>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <input
+                  type="date"
+                  value={rangeStart}
+                  onChange={(e) => {
+                    setRangeStart(e.target.value);
+                    if (rangeEnd < e.target.value) setRangeEnd(e.target.value);
+                  }}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900 focus:border-blue-500 focus:outline-none"
+                />
+                <span className="text-xs font-bold text-slate-400">~</span>
+                <input
+                  type="date"
+                  value={rangeEnd}
+                  onChange={(e) => setRangeEnd(e.target.value)}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-900 focus:border-blue-500 focus:outline-none"
+                />
+              </div>
+            )}
+          </div>
+
+          {/* Quick Period Presets */}
+          <div className="flex flex-wrap items-center gap-1">
+            {[
+              {
+                label: '오늘 기준',
+                onClick: () => {
+                  const now = new Date();
+                  const dt = formatDateISO(
+                    year,
+                    now.getFullYear() === year ? now.getMonth() + 1 : 6,
+                    now.getFullYear() === year ? now.getDate() : 30,
+                  );
+                  applyPreset('cutoff', `${year}-01-01`, dt);
+                },
+              },
+              {
+                label: '1분기',
+                onClick: () => applyPreset('range', `${year}-01-01`, `${year}-03-31`),
+              },
+              {
+                label: '2분기',
+                onClick: () => applyPreset('range', `${year}-04-01`, `${year}-06-30`),
+              },
+              {
+                label: '3분기',
+                onClick: () => applyPreset('range', `${year}-07-01`, `${year}-09-30`),
+              },
+              {
+                label: '4분기',
+                onClick: () => applyPreset('range', `${year}-10-01`, `${year}-12-31`),
+              },
+              {
+                label: '상반기',
+                onClick: () => applyPreset('range', `${year}-01-01`, `${year}-06-30`),
+              },
+              {
+                label: '하반기',
+                onClick: () => applyPreset('range', `${year}-07-01`, `${year}-12-31`),
+              },
+              {
+                label: '연간 전체',
+                onClick: () => applyPreset('cutoff', `${year}-01-01`, `${year}-12-31`),
+              },
+            ].map((p) => (
+              <button
+                key={p.label}
+                type="button"
+                onClick={p.onClick}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] font-bold text-slate-600 transition hover:border-blue-300 hover:bg-blue-50 hover:text-blue-700"
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Period KPI Progress Cards */}
+        <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-xl border border-blue-100 bg-blue-50/50 p-3.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-blue-800">
+              <span>{periodMode === 'cutoff' ? '누적 교육일수 진행률' : '기간 내 교육일수 비중'}</span>
+              <CalendarClock className="h-4 w-4 text-blue-600" />
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-2xl font-black text-blue-900">
+                {periodStats.daysProgressPct}%
+              </span>
+              <span className="text-xs font-bold text-slate-600">
+                {periodStats.periodDays.toLocaleString()} / {periodStats.annualTotalDays.toLocaleString()}일
+              </span>
+            </div>
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white">
+              <div
+                className="h-full rounded-full bg-blue-600 transition-all"
+                style={{ width: `${Math.min(100, periodStats.daysProgressPct)}%` }}
+              />
+            </div>
+            <div className="mt-1.5 text-[11px] text-slate-500">
+              {periodMode === 'cutoff'
+                ? `잔여 ${periodStats.remainingDays.toLocaleString()}일`
+                : `연간 전체 대비 ${periodStats.daysProgressPct}%`}
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-emerald-100 bg-emerald-50/50 p-3.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-emerald-800">
+              <span>{periodMode === 'cutoff' ? '누적 교육인원 진행률' : '기간 내 교육인원'}</span>
+              <Users className="h-4 w-4 text-emerald-600" />
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-2xl font-black text-emerald-900">
+                {periodStats.traineesProgressPct}%
+              </span>
+              <span className="text-xs font-bold text-slate-600">
+                {periodStats.periodTrainees.toLocaleString()}명
+              </span>
+            </div>
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white">
+              <div
+                className="h-full rounded-full bg-emerald-600 transition-all"
+                style={{ width: `${Math.min(100, periodStats.traineesProgressPct)}%` }}
+              />
+            </div>
+            <div className="mt-1.5 text-[11px] text-slate-500">
+              연간 {periodStats.annualTotalTrainees.toLocaleString()}명 중 잔여{' '}
+              {periodStats.remainingTrainees.toLocaleString()}명
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-indigo-100 bg-indigo-50/50 p-3.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-indigo-800">
+              <span>완료 / 진행중 기수</span>
+              <Bus className="h-4 w-4 text-indigo-600" />
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-2xl font-black text-indigo-900">
+                {periodStats.completedCohorts}
+                <span className="text-sm font-bold">기</span>
+              </span>
+              {periodStats.inProgressCohorts > 0 && (
+                <span className="rounded bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-800">
+                  진행중 {periodStats.inProgressCohorts}기
+                </span>
+              )}
+            </div>
+            <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-white">
+              <div
+                className="h-full rounded-full bg-indigo-600 transition-all"
+                style={{ width: `${Math.min(100, periodStats.cohortsProgressPct)}%` }}
+              />
+            </div>
+            <div className="mt-1.5 text-[11px] text-slate-500">
+              전체 {periodStats.annualTotalCohorts}기 중 완료 {periodStats.cohortsProgressPct}%
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-amber-100 bg-amber-50/50 p-3.5">
+            <div className="flex items-center justify-between text-[11px] font-bold text-amber-900">
+              <span>선택 기간 팀 배정 균형</span>
+              <Award className="h-4 w-4 text-amber-600" />
+            </div>
+            <div className="mt-1 flex items-baseline gap-2">
+              <span className="text-2xl font-black text-amber-900">
+                편차 {periodTeamSpread}일
+              </span>
+            </div>
+            <div className="mt-2 text-xs font-semibold text-slate-700">
+              팀별 {periodTeamDays.length > 0 ? Math.min(...periodTeamDays) : 0}~
+              {periodTeamDays.length > 0 ? Math.max(...periodTeamDays) : 0}일 투입
+            </div>
+            <div className="mt-1 text-[11px] text-slate-500">
+              조회 기간: {periodStats.startDate} ~ {periodStats.endDate}
+            </div>
+          </div>
+        </div>
+
+        {/* Course & Team Breakdown Tables for the Selected Period */}
+        <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {/* Course Breakdown */}
+          <div className="overflow-hidden rounded-xl border border-slate-200">
+            <div className="border-b border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-extrabold text-slate-800">
+              과정별 진행 실적 ({periodStats.startDate} ~ {periodStats.endDate})
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] text-slate-500">
+                    <th className="px-2.5 py-1.5 text-left font-bold">과정</th>
+                    <th className="px-2 py-1.5 text-right font-bold">실적/연간(일)</th>
+                    <th className="px-2 py-1.5 text-center font-bold">진행률</th>
+                    <th className="px-2 py-1.5 text-right font-bold">인원(명)</th>
+                    <th className="px-2.5 py-1.5 text-right font-bold">기수</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {periodStats.byCategory.map((row) => (
+                    <tr key={row.category} className="hover:bg-slate-50">
+                      <td className="px-2.5 py-1.5">
+                        <span
+                          className={`inline-block rounded px-1.5 py-0.5 text-[10px] font-extrabold ${getCategoryChipStyle(
+                            row.category,
+                          )}`}
+                        >
+                          {row.category}
+                        </span>
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-slate-800">
+                        <strong>{row.periodDays}</strong>
+                        <span className="text-slate-400"> / {row.annualDays}</span>
+                      </td>
+                      <td className="px-2 py-1.5">
+                        <div className="flex items-center justify-center gap-1.5">
+                          <div className="h-1.5 w-14 overflow-hidden rounded-full bg-slate-200">
+                            <div
+                              className="h-full rounded-full bg-blue-600"
+                              style={{ width: `${Math.min(100, row.progressPct)}%` }}
+                            />
+                          </div>
+                          <span className="w-10 text-right text-[11px] font-bold tabular-nums text-blue-700">
+                            {row.progressPct}%
+                          </span>
+                        </div>
+                      </td>
+                      <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-slate-700">
+                        {row.periodTrainees.toLocaleString()}
+                      </td>
+                      <td className="px-2.5 py-1.5 text-right tabular-nums text-slate-600">
+                        {row.completedCohorts}
+                        {row.activeCohorts > 0 && (
+                          <span className="text-[10px] text-indigo-600">+{row.activeCohorts}</span>
+                        )}
+                        <span className="text-slate-400">/{row.annualCohorts}</span>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          {/* Team Breakdown */}
+          <div className="overflow-hidden rounded-xl border border-slate-200">
+            <div className="border-b border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-extrabold text-slate-800">
+              팀별 기간 투입 실적 ({periodStats.startDate} ~ {periodStats.endDate})
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] text-slate-500">
+                    <th className="px-2.5 py-1.5 text-left font-bold">팀</th>
+                    <th className="px-2 py-1.5 text-right font-bold">교육일수</th>
+                    <th className="px-2 py-1.5 text-right font-bold">비중</th>
+                    <th className="px-2 py-1.5 text-right font-bold">버스</th>
+                    <th className="px-2 py-1.5 text-right font-bold">합반</th>
+                    <th className="px-2 py-1.5 text-right font-bold">주말</th>
+                    <th className="px-2.5 py-1.5 text-right font-bold">담당 인원</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {periodStats.byTeam.map((row) => {
+                    const pal = getTeamPalette(row.color);
+                    return (
+                      <tr key={row.teamId} className="hover:bg-slate-50">
+                        <td className="px-2.5 py-1.5">
+                          <span className={`inline-block rounded px-2 py-0.5 text-[11px] font-bold ${pal.badge}`}>
+                            {row.teamName}
+                          </span>
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-extrabold tabular-nums text-slate-900">
+                          {row.periodDays}일
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-blue-700">
+                          {row.sharePct}%
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-indigo-700">
+                          {row.busDays}일({row.busCohorts}기)
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-orange-700">
+                          {row.mergedTaxiDays}일
+                        </td>
+                        <td className="px-2 py-1.5 text-right tabular-nums text-emerald-700">
+                          {row.weekendDays}일
+                        </td>
+                        <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums text-slate-700">
+                          {row.periodTrainees.toLocaleString()}명
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
       {/* Top KPI Cards */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
