@@ -17,11 +17,10 @@ import {
   isWeekendDate,
 } from './dateUtils';
 import { assignRoomsAutomatically, analyzeSchedule } from '../engine/scheduler';
-import { getActiveMembers } from '../data/default2027';
+import { getActiveMembers, resolveMemberShortName } from '../data/default2027';
 import {
   formatCohortDayLabel,
   formatShortLeaveTag,
-  formatShortMemberName,
 } from '../components/CompactMonthSheet';
 import { PeriodProgressSummary } from './periodStats';
 
@@ -350,7 +349,13 @@ export function exportScheduleToExcel(workspace: WorkspaceState, singleMonth?: n
           (lv) => activeMemberIds.has(lv.memberId) && isDateInRange(dt, lv.startDate, lv.endDate),
         );
         const text = dayLvs
-          .map((lv) => `${formatShortMemberName(lv.memberName)}(${formatShortLeaveTag(lv.type, lv.note)})`)
+          .map(
+            (lv) =>
+              `${resolveMemberShortName(lv.memberId, lv.memberName, workspace.teams)}(${formatShortLeaveTag(
+                lv.type,
+                lv.note,
+              )})`,
+          )
           .join(', ');
         return `${dow}: ${text}`;
       });
@@ -463,8 +468,12 @@ export function exportScheduleToExcel(workspace: WorkspaceState, singleMonth?: n
       '버스 기수',
       '버스 일수',
       '합반 횟수',
+      '택양 단독(일)',
       '주말(택경) 횟수',
-      '단기과정 일수',
+      '법정(일)',
+      '일기(일)',
+      '기피교육 합계(일)',
+      '기타 단기(일)',
       '인원부족 경고',
       ...Array.from({ length: 12 }, (_, i) => `${i + 1}월 일수`),
     ],
@@ -477,8 +486,12 @@ export function exportScheduleToExcel(workspace: WorkspaceState, singleMonth?: n
       s.busCohorts,
       s.busDays,
       s.mergedTaxiCohorts,
+      s.soloTaxiDays,
       s.weekendCohorts,
-      s.shortCourseDays,
+      s.beopjeongDays,
+      s.ilgiDays,
+      s.dislikedDays,
+      s.otherShortDays,
       s.understaffedCount,
       ...s.monthlyDays,
     ]),
@@ -563,7 +576,21 @@ export function exportPeriodStatsToExcel(year: number, summary: PeriodProgressSu
     ]),
     [],
     ['[팀별 기간 실적]'],
-    ['팀명', '기간 일수', '연간 일수', '기간 비중(%)', '버스 일수', '버스 기수', '합반 일수', '주말 일수', '담당 인원(명)'],
+    [
+      '팀명',
+      '기간 일수',
+      '연간 일수',
+      '기간 비중(%)',
+      '버스 일수',
+      '버스 기수',
+      '합반 일수',
+      '택양 단독',
+      '주말 일수',
+      '법정 일수',
+      '일기 일수',
+      '기피 합계',
+      '담당 인원(명)',
+    ],
     ...summary.byTeam.map((t) => [
       t.teamName,
       t.periodDays,
@@ -572,7 +599,11 @@ export function exportPeriodStatsToExcel(year: number, summary: PeriodProgressSu
       t.busDays,
       t.busCohorts,
       t.mergedTaxiDays,
+      t.soloTaxiDays,
       t.weekendDays,
+      t.beopjeongDays,
+      t.ilgiDays,
+      t.dislikedDays,
       t.periodTrainees,
     ]),
   ];

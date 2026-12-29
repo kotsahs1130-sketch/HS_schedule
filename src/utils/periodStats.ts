@@ -24,7 +24,12 @@ export interface TeamPeriodStat {
   busDays: number;
   busCohorts: number;
   mergedTaxiDays: number;
+  soloTaxiDays: number;
   weekendDays: number;
+  beopjeongDays: number;
+  ilgiDays: number;
+  dislikedDays: number;
+  otherShortDays: number;
   periodTrainees: number;
 }
 
@@ -61,9 +66,11 @@ export function computePeriodProgress(
   mode: PeriodMode,
   startDate: string,
   endDate: string,
+  dislikedCategories: CourseCategory[] = ['법정', '일기'],
 ): PeriodProgressSummary {
   const safeStart = startDate <= endDate ? startDate : endDate;
   const safeEnd = endDate >= startDate ? endDate : startDate;
+  const dislikedSet = new Set<CourseCategory>(dislikedCategories);
 
   let annualTotalDays = 0;
   let annualTotalTrainees = 0;
@@ -108,7 +115,12 @@ export function computePeriodProgress(
       busDays: 0,
       busCohorts: 0,
       mergedTaxiDays: 0,
+      soloTaxiDays: 0,
       weekendDays: 0,
+      beopjeongDays: 0,
+      ilgiDays: 0,
+      dislikedDays: 0,
+      otherShortDays: 0,
       periodTrainees: 0,
     });
     teamBusCohortSets.set(t.id, new Set());
@@ -175,13 +187,17 @@ export function computePeriodProgress(
         if (isBus) {
           ts.busDays += 1;
           teamBusCohortSets.get(effTeamId)?.add(c.id);
-        }
-        if (c.isMergedTaxi) {
-          ts.mergedTaxiDays += 1;
-        }
-        if (c.isWeekend) {
+        } else if (c.category === '택양') {
+          if (c.isMergedTaxi) ts.mergedTaxiDays += 1;
+          else ts.soloTaxiDays += 1;
+        } else if (c.isWeekend) {
           ts.weekendDays += 1;
+        } else if (c.category !== '법정' && c.category !== '일기') {
+          ts.otherShortDays += 1;
         }
+        if (c.category === '법정') ts.beopjeongDays += 1;
+        if (c.category === '일기') ts.ilgiDays += 1;
+        if (dislikedSet.has(c.category)) ts.dislikedDays += 1;
       }
     }
   }

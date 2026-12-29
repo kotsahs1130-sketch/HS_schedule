@@ -15,6 +15,7 @@ import {
 import {
   Cohort,
   ConflictItem,
+  ScheduleSettings,
   Team,
   TeamFairnessStats,
 } from '../types/schedule';
@@ -22,11 +23,13 @@ import { getCategoryChipStyle, getTeamPalette } from '../utils/themeUtils';
 import { computePeriodProgress, PeriodMode } from '../utils/periodStats';
 import { exportPeriodStatsToExcel } from '../utils/excelService';
 import { formatDateISO } from '../utils/dateUtils';
+import { getDislikedCategories } from '../engine/scheduler';
 
 interface AnnualOverviewViewProps {
   year: number;
   cohorts: Cohort[];
   teams: Team[];
+  settings: ScheduleSettings;
   stats: TeamFairnessStats[];
   conflicts: ConflictItem[];
   onJumpToMonth: (month: number) => void;
@@ -39,6 +42,7 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
   year,
   cohorts,
   teams,
+  settings,
   stats,
   conflicts,
   onJumpToMonth,
@@ -47,6 +51,7 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
   onExportFullExcel,
 }) => {
   const teamMap = new Map(teams.map((t) => [t.id, t]));
+  const dislikedCategories = useMemo(() => getDislikedCategories(settings), [settings]);
 
   // Default cutoff date: today if inside `year`, otherwise June 30 of `year`
   const defaultCutoff = useMemo(() => {
@@ -66,8 +71,16 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
   const effectiveEnd = periodMode === 'cutoff' ? cutoffDate : rangeEnd;
 
   const periodStats = useMemo(
-    () => computePeriodProgress(cohorts, teams, periodMode, effectiveStart, effectiveEnd),
-    [cohorts, teams, periodMode, effectiveStart, effectiveEnd],
+    () =>
+      computePeriodProgress(
+        cohorts,
+        teams,
+        periodMode,
+        effectiveStart,
+        effectiveEnd,
+        dislikedCategories,
+      ),
+    [cohorts, teams, periodMode, effectiveStart, effectiveEnd, dislikedCategories],
   );
 
   const applyPreset = (
@@ -103,6 +116,9 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
   const minMerged = stats.length > 0 ? Math.min(...stats.map((s) => s.mergedTaxiCohorts)) : 0;
   const maxWeekend = Math.max(...stats.map((s) => s.weekendCohorts), 1);
   const minWeekend = stats.length > 0 ? Math.min(...stats.map((s) => s.weekendCohorts)) : 0;
+  const maxDisliked = Math.max(...stats.map((s) => s.dislikedDays), 1);
+  const minDisliked = stats.length > 0 ? Math.min(...stats.map((s) => s.dislikedDays)) : 0;
+  const totalDislikedDays = stats.reduce((sum, s) => sum + s.dislikedDays, 0);
 
   const errorCount = conflicts.filter((c) => c.severity === 'error').length;
   const warningCount = conflicts.filter((c) => c.severity === 'warning').length;
@@ -422,19 +438,21 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
           {/* Team Breakdown */}
           <div className="overflow-hidden rounded-xl border border-slate-200">
             <div className="border-b border-slate-200 bg-slate-50 px-3.5 py-2 text-xs font-extrabold text-slate-800">
-              팀별 기간 투입 실적 ({periodStats.startDate} ~ {periodStats.endDate})
+              팀별 기간 세부 실적 ({periodStats.startDate} ~ {periodStats.endDate})
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-xs">
+              <table className="w-full min-w-[520px] border-collapse text-xs">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] text-slate-500">
-                    <th className="px-2.5 py-1.5 text-left font-bold">팀</th>
-                    <th className="px-2 py-1.5 text-right font-bold">교육일수</th>
-                    <th className="px-2 py-1.5 text-right font-bold">비중</th>
-                    <th className="px-2 py-1.5 text-right font-bold">버스</th>
-                    <th className="px-2 py-1.5 text-right font-bold">합반</th>
-                    <th className="px-2 py-1.5 text-right font-bold">주말</th>
-                    <th className="px-2.5 py-1.5 text-right font-bold">담당 인원</th>
+                    <th className="px-2 py-1.5 text-left font-bold">팀</th>
+                    <th className="px-1.5 py-1.5 text-right font-bold">일수</th>
+                    <th className="px-1.5 py-1.5 text-right font-bold">버스</th>
+                    <th className="px-1.5 py-1.5 text-right font-bold">합반</th>
+                    <th className="px-1.5 py-1.5 text-right font-bold">주말</th>
+                    <th className="px-1.5 py-1.5 text-right font-bold text-rose-700">법정</th>
+                    <th className="px-1.5 py-1.5 text-right font-bold text-amber-700">일기</th>
+                    <th className="px-1.5 py-1.5 text-right font-bold text-rose-800">기피계</th>
+                    <th className="px-2 py-1.5 text-right font-bold">인원</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -442,28 +460,34 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
                     const pal = getTeamPalette(row.color);
                     return (
                       <tr key={row.teamId} className="hover:bg-slate-50">
-                        <td className="px-2.5 py-1.5">
-                          <span className={`inline-block rounded px-2 py-0.5 text-[11px] font-bold ${pal.badge}`}>
+                        <td className="px-2 py-1.5">
+                          <span className={`inline-block rounded px-1.5 py-0.5 text-[11px] font-bold ${pal.badge}`}>
                             {row.teamName}
                           </span>
                         </td>
-                        <td className="px-2 py-1.5 text-right font-extrabold tabular-nums text-slate-900">
+                        <td className="px-1.5 py-1.5 text-right font-extrabold tabular-nums text-slate-900">
                           {row.periodDays}일
                         </td>
-                        <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-blue-700">
-                          {row.sharePct}%
+                        <td className="px-1.5 py-1.5 text-right tabular-nums text-indigo-700">
+                          {row.busDays}({row.busCohorts}기)
                         </td>
-                        <td className="px-2 py-1.5 text-right tabular-nums text-indigo-700">
-                          {row.busDays}일({row.busCohorts}기)
-                        </td>
-                        <td className="px-2 py-1.5 text-right tabular-nums text-orange-700">
+                        <td className="px-1.5 py-1.5 text-right tabular-nums text-orange-700">
                           {row.mergedTaxiDays}일
                         </td>
-                        <td className="px-2 py-1.5 text-right tabular-nums text-emerald-700">
+                        <td className="px-1.5 py-1.5 text-right tabular-nums text-emerald-700">
                           {row.weekendDays}일
                         </td>
-                        <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums text-slate-700">
-                          {row.periodTrainees.toLocaleString()}명
+                        <td className="px-1.5 py-1.5 text-right font-semibold tabular-nums text-rose-700">
+                          {row.beopjeongDays}일
+                        </td>
+                        <td className="px-1.5 py-1.5 text-right font-semibold tabular-nums text-amber-700">
+                          {row.ilgiDays}일
+                        </td>
+                        <td className="px-1.5 py-1.5 text-right font-extrabold tabular-nums text-rose-800 bg-rose-50/50">
+                          {row.dislikedDays}일
+                        </td>
+                        <td className="px-2 py-1.5 text-right font-semibold tabular-nums text-slate-700">
+                          {row.periodTrainees.toLocaleString()}
                         </td>
                       </tr>
                     );
@@ -476,7 +500,7 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
       </div>
 
       {/* Top KPI Cards */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
         <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
             <span>연간 총 교육인원</span>
@@ -528,6 +552,20 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
           </div>
           <div className="mt-1 text-[11px] text-emerald-600 font-medium">
             팀 편차 {maxWeekend - minWeekend}회 ({minWeekend}~{maxWeekend}회)
+          </div>
+        </div>
+
+        <div className="rounded-2xl border border-rose-200 bg-rose-50/40 p-4 shadow-sm">
+          <div className="flex items-center justify-between text-xs font-semibold text-rose-700">
+            <span>기피교육 ({dislikedCategories.join('·') || '없음'})</span>
+            <AlertTriangle className="h-4 w-4 text-rose-500" />
+          </div>
+          <div className="mt-1.5 text-2xl font-extrabold text-rose-900">
+            {totalDislikedDays}
+            <span className="ml-1 text-xs font-medium text-rose-600">일</span>
+          </div>
+          <div className="mt-1 text-[11px] font-medium text-rose-700">
+            팀 편차 {maxDisliked - minDisliked}일 ({minDisliked}~{maxDisliked}일)
           </div>
         </div>
 
@@ -651,18 +689,105 @@ export const AnnualOverviewView: React.FC<AnnualOverviewViewProps> = ({
                         {st.weekendCohorts}회
                       </div>
                     </div>
+                    <div className="rounded-lg bg-rose-50/90 px-2 py-1.5 text-center">
+                      <div className="text-[10px] text-rose-600">법정</div>
+                      <div className="text-sm font-extrabold text-rose-700">
+                        {st.beopjeongDays}일
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-amber-50/90 px-2 py-1.5 text-center">
+                      <div className="text-[10px] text-amber-700">일기</div>
+                      <div className="text-sm font-extrabold text-amber-800">
+                        {st.ilgiDays}일
+                      </div>
+                    </div>
                   </div>
 
                   <div className="flex justify-between border-t border-slate-200/60 pt-1.5 text-[11px] text-slate-500">
-                    <span>담당 인원</span>
+                    <span>기피합계 / 인원</span>
                     <span className="font-semibold text-slate-700">
-                      {st.totalTrainees.toLocaleString()}명
+                      <strong className="text-rose-700">{st.dislikedDays}일</strong> · {st.totalTrainees.toLocaleString()}명
                     </span>
                   </div>
                 </div>
               </div>
             );
           })}
+        </div>
+        {/* Granular Per-Team Course Breakdown Matrix */}
+        <div className="mt-5 overflow-hidden rounded-xl border border-slate-200">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50 px-3.5 py-2">
+            <span className="text-xs font-extrabold text-slate-800">
+              {year}년 팀별 과정 세분화 통계 (버스·합반·법정·일기·기타 비교)
+            </span>
+            <span className="text-[11px] font-semibold text-rose-700">
+              기피 과정({dislikedCategories.join('·') || '없음'}) 편차 {maxDisliked - minDisliked}일
+            </span>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[780px] border-collapse text-center text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50/70 text-[11px] text-slate-600">
+                  <th className="px-3 py-2 text-left font-bold">팀</th>
+                  <th className="px-2 py-2 font-bold">총 일수</th>
+                  <th className="px-2 py-2 font-bold text-indigo-700">버스양성</th>
+                  <th className="px-2 py-2 font-bold text-orange-700">1·2합반</th>
+                  <th className="px-2 py-2 font-bold text-emerald-700">택양(단독)</th>
+                  <th className="px-2 py-2 font-bold text-teal-700">주말택경</th>
+                  <th className="px-2 py-2 font-bold text-rose-700 bg-rose-50/50">법정</th>
+                  <th className="px-2 py-2 font-bold text-amber-700 bg-amber-50/50">일기</th>
+                  <th className="px-2 py-2 font-extrabold text-rose-800 bg-rose-100/50">기피합계</th>
+                  <th className="px-2 py-2 font-bold text-slate-600">버심·버기·화기 등</th>
+                  <th className="px-3 py-2 text-right font-bold">담당 인원</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {stats.map((st) => {
+                  const team = teamMap.get(st.teamId);
+                  const pal = getTeamPalette(team?.color);
+                  return (
+                    <tr key={st.teamId} className="hover:bg-slate-50/80">
+                      <td className="px-3 py-2 text-left">
+                        <span className={`inline-block rounded px-2 py-0.5 text-xs font-bold ${pal.badge}`}>
+                          {st.teamName}
+                        </span>
+                      </td>
+                      <td className="px-2 py-2 font-extrabold tabular-nums text-slate-900">
+                        {st.totalDays}일
+                      </td>
+                      <td className="px-2 py-2 font-semibold tabular-nums text-indigo-700">
+                        {st.busCohorts}기 ({st.busDays}일)
+                      </td>
+                      <td className="px-2 py-2 font-semibold tabular-nums text-orange-700">
+                        {st.mergedTaxiCohorts}회 ({st.mergedTaxiDays}일)
+                      </td>
+                      <td className="px-2 py-2 tabular-nums text-emerald-700">
+                        {st.soloTaxiDays}일
+                      </td>
+                      <td className="px-2 py-2 font-semibold tabular-nums text-teal-700">
+                        {st.weekendCohorts}회 ({st.weekendDays}일)
+                      </td>
+                      <td className="px-2 py-2 font-bold tabular-nums text-rose-700 bg-rose-50/30">
+                        {st.beopjeongDays}일
+                      </td>
+                      <td className="px-2 py-2 font-bold tabular-nums text-amber-800 bg-amber-50/30">
+                        {st.ilgiDays}일
+                      </td>
+                      <td className="px-2 py-2 font-black tabular-nums text-rose-900 bg-rose-50/70">
+                        {st.dislikedDays}일 ({st.dislikedCohorts}회)
+                      </td>
+                      <td className="px-2 py-2 tabular-nums text-slate-600">
+                        {st.otherShortDays}일
+                      </td>
+                      <td className="px-3 py-2 text-right font-bold tabular-nums text-slate-800">
+                        {st.totalTrainees.toLocaleString()}명
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 

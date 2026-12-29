@@ -54,7 +54,9 @@ export const DEFAULT_SETTINGS: ScheduleSettings = {
   avoidConsecutiveBus: true,
   rotateMergedTaxi: true,
   rotateWeekend: true,
-  centerPasscode: '',
+  balanceDislikedCourses: true,
+  dislikedCategories: ['법정', '일기'],
+  centerPasscode: '1130',
 };
 
 export const DEFAULT_TEAMS: Team[] = [
@@ -118,6 +120,44 @@ export const DEFAULT_TEAMS: Team[] = [
 /** Utility: ignores blank/whitespace-only member names */
 export function getActiveMembers(team: Team): TeamMember[] {
   return team.members.filter((m) => m.name.trim().length > 0);
+}
+
+/**
+ * 휴가 간략 표기 이름을 결정합니다.
+ * 1순위: 팀원이 직접 지정한 간략표기(shortName, 예: 강주/강지)
+ * 2순위: 전체 팀원 중 같은 성(첫 글자)이 2명 이상이면 자동으로 앞 2글자 사용
+ * 3순위: 성이 겹치지 않는 한글 2~4글자 이름은 성(1글자) 사용
+ */
+export function resolveMemberShortName(
+  memberId: string | undefined,
+  fallbackName: string,
+  teams: Team[],
+): string {
+  const allActive = teams.flatMap((t) => getActiveMembers(t));
+  const matched =
+    (memberId ? allActive.find((m) => m.id === memberId) : undefined) ??
+    allActive.find((m) => m.name.trim() === fallbackName.trim());
+
+  if (matched?.shortName && matched.shortName.trim().length > 0) {
+    return matched.shortName.trim();
+  }
+
+  const trimmed = (matched?.name ?? fallbackName).trim();
+  if (!trimmed) return '';
+
+  if (/^[가-힣]{2,4}$/.test(trimmed)) {
+    const surname = trimmed[0];
+    const sameSurnameCount = allActive.filter((m) => {
+      const n = m.name.trim();
+      return /^[가-힣]{2,4}$/.test(n) && n[0] === surname;
+    }).length;
+    if (sameSurnameCount > 1) {
+      return trimmed.slice(0, 2);
+    }
+    return surname;
+  }
+
+  return trimmed;
 }
 
 interface RawCohortSeed {

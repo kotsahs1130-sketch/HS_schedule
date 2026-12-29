@@ -92,6 +92,7 @@ export function App() {
     notifyMsg?: string;
   } | null>(null);
   const latestUpdatedAtRef = useRef<string>(workspace.updatedAt);
+  const workspaceRef = useRef<WorkspaceState>(workspace);
   const ignoreNextRemoteRef = useRef<string>('');
   const saveTimerRef = useRef<number | null>(null);
   const isDirtyPendingPushRef = useRef<boolean>(false);
@@ -102,7 +103,8 @@ export function App() {
 
   useEffect(() => {
     latestUpdatedAtRef.current = workspace.updatedAt;
-  }, [workspace.updatedAt]);
+    workspaceRef.current = workspace;
+  }, [workspace]);
 
   useEffect(() => {
     if (!toast) return;
@@ -270,13 +272,31 @@ export function App() {
         setSyncStatus('connected');
         setSyncMessage('실시간 자동저장됨');
       } else if (isInitial) {
-        // First-time empty cloud DB: seed it automatically with current local workspace
-        const currentLocal = loadLocalWorkspace();
-        if (currentLocal) {
-          await saveRemoteWorkspace(supabaseConfig, currentLocal);
+        // First-time empty cloud DB: seed it automatically with current workspace (including centerPasscode 1130)
+        const seedState = loadLocalWorkspace() ?? workspaceRef.current;
+        const seedCode = seedState.settings.centerPasscode?.trim() || '1130';
+        const finalSeed: WorkspaceState = {
+          ...seedState,
+          settings: { ...seedState.settings, centerPasscode: seedCode },
+        };
+        const pHash = seedCode ? await hashPasscode(seedCode) : undefined;
+        const pushRes = await saveRemoteWorkspace(supabaseConfig, finalSeed, pHash);
+        if (pushRes.ok) {
+          if (pHash) {
+            setRequiredPassHash(pHash);
+            try {
+              const savedOk = localStorage.getItem(`hwaseong_edit_ok_${supabaseConfig.workspaceId}`);
+              setEditUnlocked(savedOk === pHash);
+            } catch {
+              setEditUnlocked(false);
+            }
+          }
+          setSyncStatus('connected');
+          setSyncMessage('실시간 자동저장됨');
+        } else {
+          setSyncStatus('error');
+          setSyncMessage(`초기 저장 오류: ${pushRes.error}`);
         }
-        setSyncStatus('connected');
-        setSyncMessage('실시간 자동저장됨');
       }
     };
 
@@ -898,6 +918,7 @@ export function App() {
             year={workspace.year}
             cohorts={workspace.cohorts}
             teams={workspace.teams}
+            settings={workspace.settings}
             stats={stats}
             conflicts={conflicts}
             onJumpToMonth={(m) => {

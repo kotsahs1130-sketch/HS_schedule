@@ -1,6 +1,7 @@
 import {
   Cohort,
   ConflictItem,
+  COURSE_CATEGORIES,
   CourseCategory,
   LeaveEntry,
   RoomId,
@@ -11,6 +12,21 @@ import {
 } from '../types/schedule';
 import { getActiveMembers } from '../data/default2027';
 import { getMonthIndex, isDateInRange, parseDateISO } from '../utils/dateUtils';
+
+export const DEFAULT_DISLIKED_CATEGORIES: CourseCategory[] = ['법정', '일기'];
+
+export function getDislikedCategories(settings: ScheduleSettings): CourseCategory[] {
+  if (Array.isArray(settings.dislikedCategories)) {
+    return settings.dislikedCategories;
+  }
+  return DEFAULT_DISLIKED_CATEGORIES;
+}
+
+function createEmptyCategoryRecord(): Record<CourseCategory, number> {
+  const rec = {} as Record<CourseCategory, number>;
+  for (const cat of COURSE_CATEGORIES) rec[cat] = 0;
+  return rec;
+}
 
 export function isBusCourse(category: CourseCategory): boolean {
   return category === '버신10' || category === '버신5';
@@ -212,10 +228,14 @@ interface TeamTracker {
   busDays: number;
   mergedTaxiCohorts: number;
   weekendCohorts: number;
+  dislikedDays: number;
+  dislikedCohorts: number;
+  categoryDays: Record<CourseCategory, number>;
   monthlyDays: number[];
   lastBusEndDate: string | null;
   lastMergedEndDate: string | null;
   lastWeekendEndDate: string | null;
+  lastDislikedEndDate: string | null;
   lastCategory: CourseCategory | null;
 }
 
@@ -258,6 +278,10 @@ export function runAutoAssign(
     return true;
   };
 
+  const dislikedList = getDislikedCategories(settings);
+  const dislikedSet = new Set<CourseCategory>(dislikedList);
+  const balanceDisliked = settings.balanceDislikedCourses !== false && dislikedSet.size > 0;
+
   // Initialize trackers for every team in pool
   const trackers = new Map<string, TeamTracker>();
   for (const team of poolTeams) {
@@ -271,10 +295,14 @@ export function runAutoAssign(
       busDays: 0,
       mergedTaxiCohorts: 0,
       weekendCohorts: 0,
+      dislikedDays: 0,
+      dislikedCohorts: 0,
+      categoryDays: createEmptyCategoryRecord(),
       monthlyDays: Array(12).fill(0),
       lastBusEndDate: null,
       lastMergedEndDate: null,
       lastWeekendEndDate: null,
+      lastDislikedEndDate: null,
       lastCategory: null,
     });
   }
@@ -287,6 +315,7 @@ export function runAutoAssign(
     });
     tr.totalDays += c.dates.length;
     tr.totalCohorts += 1;
+    tr.categoryDays[c.category] = (tr.categoryDays[c.category] ?? 0) + c.dates.length;
     const endDate = c.dates[c.dates.length - 1] ?? null;
 
     if (isBusCourse(c.category)) {
@@ -306,6 +335,13 @@ export function runAutoAssign(
       tr.weekendCohorts += 1;
       if (endDate && (!tr.lastWeekendEndDate || endDate > tr.lastWeekendEndDate)) {
         tr.lastWeekendEndDate = endDate;
+      }
+    }
+    if (dislikedSet.has(c.category)) {
+      tr.dislikedDays += c.dates.length;
+      tr.dislikedCohorts += 1;
+      if (endDate && (!tr.lastDislikedEndDate || endDate > tr.lastDislikedEndDate)) {
+        tr.lastDislikedEndDate = endDate;
       }
     }
     tr.lastCategory = c.category;
@@ -373,6 +409,8 @@ export function runAutoAssign(
     const minMerged = Math.min(...allTrackers.map((t) => t.mergedTaxiCohorts));
     const minWeekend = Math.min(...allTrackers.map((t) => t.weekendCohorts));
     const minTotalCohorts = Math.min(...allTrackers.map((t) => t.totalCohorts));
+    const minDislikedDays = Math.min(...allTrackers.map((t) => t.dislikedDays));
+    const minThisCatDays = Math.min(...allTrackers.map((t) => t.categoryDays[cohort.category] ?? 0));
 
     let bestCandidate = candidates[0];
     let bestScore = Infinity;
@@ -401,15 +439,29 @@ export function runAutoAssign(
       // 2. Weekend (주말 택경) rotation - high fairness priority
       if (cohort.isWeekend && settings.rotateWeekend) {
         score += (tr.weekendCohorts - minWeekend) * 3500;
+        if (cohort.isMergedTaxi && settings.rotateMergedTaxi) {
+          score += (tr.mergedTaxiCohorts - minMerged) * 450;
+        }
         if (tr.lastWeekendEndDate) {
           const gap = diffDays(tr.lastWeekendEndDate, startDate);
           if (gap <= 40) score += 600;
         }
       }
 
-      // 3. Merged taxi (1·2강의실 합반) rotation (weekday pairs)
+      // 3. Disliked courses (법정, 일기 등 기피 교육) equal rotation across all teams
+      if (balanceDisliked && dislikedSet.has(cohort.category)) {
+        score += (tr.dislikedDays - minDislikedDays) * 2400;
+        score += ((tr.categoryDays[cohort.category] ?? 0) - minThisCatDays) * 1100;
+        if (tr.lastDislikedEndDate) {
+          const gap = diffDays(tr.lastDislikedEndDate, startDate);
+          if (gap <= 7) score += 900;
+          else if (gap <= 14) score += 320;
+        }
+      }
+
+      // 4. Merged taxi (1·2강의실 합반) rotation (weekday pairs)
       if (cohort.isMergedTaxi && !cohort.isWeekend && settings.rotateMergedTaxi) {
-        score += (tr.mergedTaxiCohorts - minMerged) * 520;
+        score += (tr.mergedTaxiCohorts - minMerged) * 1200;
         if (tr.lastMergedEndDate) {
           const gap = diffDays(tr.lastMergedEndDate, startDate);
           if (gap <= 7) score += 300;
@@ -417,12 +469,12 @@ export function runAutoAssign(
         }
       }
 
-      // 4. Overall annual & monthly workload balance
+      // 5. Overall annual & monthly workload balance
       score += (tr.totalDays - minTotalDays) * 55;
       score += ((tr.monthlyDays[startMonth] ?? 0) - minMonthlyDays) * 45;
       score += (tr.totalCohorts - minTotalCohorts) * 12;
 
-      // 5. Mild category variety preference
+      // 6. Mild category variety preference
       if (tr.lastCategory === cohort.category) {
         score += 22;
       }
@@ -442,6 +494,210 @@ export function runAutoAssign(
       cohort.understaffedDates = bestCandidate.understaffedDates;
     }
     recordCohortOnTracker(bestCandidate.tr, cohort);
+  }
+
+  // Post-pass Whole-Week Swap Optimizer:
+  // Swaps all unlocked Mon~Fri non-bus cohorts within a single week between two teams
+  // whenever it strictly improves fairness across merged taxi, disliked courses (법정·일기), and totalDays!
+  if (allTrackers.length >= 2) {
+    const getWeekMondayKey = (dateStr: string): string => {
+      const dt = parseDateISO(dateStr);
+      const dow = dt.getDay();
+      const diff = dow === 0 ? -6 : 1 - dow;
+      dt.setDate(dt.getDate() + diff);
+      const y = dt.getFullYear();
+      const m = String(dt.getMonth() + 1).padStart(2, '0');
+      const d = String(dt.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    };
+
+    const weekSet = new Set<string>();
+    for (const c of targetList) {
+      if (!c.isWeekend && c.dates.length > 0) {
+        weekSet.add(getWeekMondayKey(c.dates[0]));
+      }
+    }
+    const weeks = Array.from(weekSet).sort();
+
+    // Map weekMonday -> dates (Mon..Fri)
+    const weekDatesMap = new Map<string, Set<string>>();
+    for (const wMon of weeks) {
+      const s = new Set<string>();
+      const base = parseDateISO(wMon);
+      for (let i = 0; i < 5; i++) {
+        const cur = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i);
+        s.add(
+          `${cur.getFullYear()}-${String(cur.getMonth() + 1).padStart(2, '0')}-${String(
+            cur.getDate(),
+          ).padStart(2, '0')}`,
+        );
+      }
+      weekDatesMap.set(wMon, s);
+    }
+
+    const computeFairnessCost = () => {
+      const days = allTrackers.map((t) => t.totalDays);
+      const merged = allTrackers.map((t) => t.mergedTaxiCohorts);
+      const disliked = allTrackers.map((t) => t.dislikedDays);
+      const dSpread = Math.max(...days) - Math.min(...days);
+      const mSpread = Math.max(...merged) - Math.min(...merged);
+      const xSpread = Math.max(...disliked) - Math.min(...disliked);
+      const sumSq = (arr: number[]) => {
+        const avg = arr.reduce((a, b) => a + b, 0) / arr.length;
+        return arr.reduce((s, v) => s + (v - avg) * (v - avg), 0);
+      };
+      return (
+        (settings.rotateMergedTaxi ? mSpread * 3000 + sumSq(merged) * 400 : 0) +
+        (balanceDisliked ? xSpread * 3000 + sumSq(disliked) * 400 : 0) +
+        Math.max(0, dSpread - 8) * 2000 +
+        sumSq(days) * 15
+      );
+    };
+
+    const targetIdSet = new Set(targetList.map((c) => c.id));
+
+    for (let iter = 0; iter < 50; iter++) {
+      let bestCost = computeFairnessCost();
+      let bestSwap: {
+        trA: TeamTracker;
+        trB: TeamTracker;
+        cohortsA: Cohort[];
+        cohortsB: Cohort[];
+      } | null = null;
+
+      for (const wMon of weeks) {
+        const wDates = weekDatesMap.get(wMon)!;
+
+        // Collect all weekday cohorts overlapping this week per team
+        const teamWeekCohorts = new Map<string, { list: Cohort[]; swappable: boolean }>();
+        for (const tr of allTrackers) {
+          teamWeekCohorts.set(tr.team.id, { list: [], swappable: true });
+        }
+
+        for (const c of working) {
+          if (!c.teamId || !teamWeekCohorts.has(c.teamId)) continue;
+          if (!c.dates.some((d) => wDates.has(d))) continue;
+          const entry = teamWeekCohorts.get(c.teamId)!;
+          // If cohort is locked, outside targetList, bus, weekend, or extends outside this Mon~Fri week, this team can't swap this week
+          if (
+            !targetIdSet.has(c.id) ||
+            c.locked ||
+            isBusCourse(c.category) ||
+            c.isWeekend ||
+            !c.dates.every((d) => wDates.has(d))
+          ) {
+            entry.swappable = false;
+          } else {
+            entry.list.push(c);
+          }
+        }
+
+        const swappableTeams = allTrackers.filter(
+          (tr) => teamWeekCohorts.get(tr.team.id)?.swappable,
+        );
+
+        for (let i = 0; i < swappableTeams.length; i++) {
+          for (let j = i + 1; j < swappableTeams.length; j++) {
+            const trA = swappableTeams[i];
+            const trB = swappableTeams[j];
+            const listA = teamWeekCohorts.get(trA.team.id)!.list;
+            const listB = teamWeekCohorts.get(trB.team.id)!.list;
+            if (listA.length === 0 && listB.length === 0) continue;
+
+            // Check staffing availability for both teams after swap
+            const okA = listB.every((c) => {
+              const req = getRequiredStaff(c.category, settings);
+              return c.dates.every(
+                (d) => getTeamAvailabilityOnDate(trA.team, d, leaves, settings).available >= req,
+              );
+            });
+            if (!okA) continue;
+            const okB = listA.every((c) => {
+              const req = getRequiredStaff(c.category, settings);
+              return c.dates.every(
+                (d) => getTeamAvailabilityOnDate(trB.team, d, leaves, settings).available >= req,
+              );
+            });
+            if (!okB) continue;
+
+            // Compute deltas
+            const sumStats = (list: Cohort[]) => ({
+              days: list.reduce((s, c) => s + c.dates.length, 0),
+              merged: list.filter((c) => c.isMergedTaxi).length,
+              disliked: list.reduce(
+                (s, c) => s + (dislikedSet.has(c.category) ? c.dates.length : 0),
+                0,
+              ),
+            });
+            const sA = sumStats(listA);
+            const sB = sumStats(listB);
+            if (sA.days === sB.days && sA.merged === sB.merged && sA.disliked === sB.disliked) {
+              continue;
+            }
+
+            // Temporarily apply to evaluate objective
+            trA.totalDays += sB.days - sA.days;
+            trB.totalDays += sA.days - sB.days;
+            trA.mergedTaxiCohorts += sB.merged - sA.merged;
+            trB.mergedTaxiCohorts += sA.merged - sB.merged;
+            trA.dislikedDays += sB.disliked - sA.disliked;
+            trB.dislikedDays += sA.disliked - sB.disliked;
+
+            const cost = computeFairnessCost();
+
+            // Revert temporary counters
+            trA.totalDays -= sB.days - sA.days;
+            trB.totalDays -= sA.days - sB.days;
+            trA.mergedTaxiCohorts -= sB.merged - sA.merged;
+            trB.mergedTaxiCohorts -= sA.merged - sB.merged;
+            trA.dislikedDays -= sB.disliked - sA.disliked;
+            trB.dislikedDays -= sA.disliked - sB.disliked;
+
+            if (cost < bestCost - 1e-6) {
+              bestCost = cost;
+              bestSwap = { trA, trB, cohortsA: listA, cohortsB: listB };
+            }
+          }
+        }
+      }
+
+      if (!bestSwap) break;
+
+      const { trA, trB, cohortsA, cohortsB } = bestSwap;
+      for (const c of cohortsA) {
+        c.dates.forEach((d) => trA.busyDates.delete(d));
+        c.teamId = trB.team.id;
+      }
+      for (const c of cohortsB) {
+        c.dates.forEach((d) => trB.busyDates.delete(d));
+        c.teamId = trA.team.id;
+      }
+      for (const c of cohortsA) c.dates.forEach((d) => trB.busyDates.add(d));
+      for (const c of cohortsB) c.dates.forEach((d) => trA.busyDates.add(d));
+
+      const sA = {
+        days: cohortsA.reduce((s, c) => s + c.dates.length, 0),
+        merged: cohortsA.filter((c) => c.isMergedTaxi).length,
+        disliked: cohortsA.reduce(
+          (s, c) => s + (dislikedSet.has(c.category) ? c.dates.length : 0),
+          0,
+        ),
+      };
+      const sB = {
+        days: cohortsB.reduce((s, c) => s + c.dates.length, 0),
+        merged: cohortsB.filter((c) => c.isMergedTaxi).length,
+        disliked: cohortsB.reduce(
+          (s, c) => s + (dislikedSet.has(c.category) ? c.dates.length : 0),
+          0,
+        ),
+      };
+      trA.totalDays += sB.days - sA.days;
+      trB.totalDays += sA.days - sB.days;
+      trA.mergedTaxiCohorts += sB.merged - sA.merged;
+      trB.mergedTaxiCohorts += sA.merged - sB.merged;
+      trA.dislikedDays += sB.disliked - sA.disliked;
+      trB.dislikedDays += sA.disliked - sB.disliked;
+    }
   }
 
   // Second pass: for any cohort with understaffedDates, try to find a single-day substitute/support team!
@@ -540,6 +796,7 @@ export function analyzeSchedule(
 ): { stats: TeamFairnessStats[]; conflicts: ConflictItem[] } {
   const statsMap = new Map<string, TeamFairnessStats>();
   const teamMap = new Map<string, Team>();
+  const dislikedSet = new Set<CourseCategory>(getDislikedCategories(settings));
 
   for (const t of teams) {
     teamMap.set(t.id, t);
@@ -553,8 +810,18 @@ export function analyzeSchedule(
       busCohorts: 0,
       busDays: 0,
       mergedTaxiCohorts: 0,
+      mergedTaxiDays: 0,
+      soloTaxiDays: 0,
       weekendCohorts: 0,
+      weekendDays: 0,
+      beopjeongDays: 0,
+      ilgiDays: 0,
+      dislikedDays: 0,
+      dislikedCohorts: 0,
       shortCourseDays: 0,
+      otherShortDays: 0,
+      categoryDays: createEmptyCategoryRecord(),
+      categoryCohorts: createEmptyCategoryRecord(),
       understaffedCount: 0,
       monthlyDays: Array(12).fill(0),
       monthlyBusDays: Array(12).fill(0),
@@ -582,6 +849,7 @@ export function analyzeSchedule(
     } else if (statsMap.has(c.teamId)) {
       const st = statsMap.get(c.teamId)!;
       st.totalCohorts += 1;
+      st.categoryCohorts[c.category] = (st.categoryCohorts[c.category] ?? 0) + 1;
       if (isBusCourse(c.category)) {
         st.busCohorts += 1;
         const arr = busCohortsByTeam.get(c.teamId) ?? [];
@@ -590,6 +858,7 @@ export function analyzeSchedule(
       }
       if (c.isMergedTaxi) st.mergedTaxiCohorts += 1;
       if (c.isWeekend) st.weekendCohorts += 1;
+      if (dislikedSet.has(c.category)) st.dislikedCohorts += 1;
     }
 
     for (const d of c.dates) {
@@ -613,6 +882,7 @@ export function analyzeSchedule(
       if (st && team) {
         st.totalDays += 1;
         st.totalTrainees += c.trainees;
+        st.categoryDays[c.category] = (st.categoryDays[c.category] ?? 0) + 1;
         const m = getMonthIndex(d);
         if (m >= 0 && m < 12) {
           st.monthlyDays[m] += 1;
@@ -620,9 +890,20 @@ export function analyzeSchedule(
         }
         if (isBusCourse(c.category)) {
           st.busDays += 1;
-        } else if (c.category !== '택양' && !c.isWeekend) {
+        } else if (c.category === '택양') {
+          if (c.isMergedTaxi) st.mergedTaxiDays += 1;
+          else st.soloTaxiDays += 1;
+        } else if (c.isWeekend) {
+          st.weekendDays += 1;
+        } else {
           st.shortCourseDays += 1;
+          if (c.category !== '법정' && c.category !== '일기') {
+            st.otherShortDays += 1;
+          }
         }
+        if (c.category === '법정') st.beopjeongDays += 1;
+        if (c.category === '일기') st.ilgiDays += 1;
+        if (dislikedSet.has(c.category)) st.dislikedDays += 1;
 
         const av = getTeamAvailabilityOnDate(team, d, leaves, settings);
         if (av.available < reqStaff) {

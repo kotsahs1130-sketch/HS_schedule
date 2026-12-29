@@ -32,6 +32,8 @@ export const COURSE_CATEGORIES: CourseCategory[] = [
 export interface TeamMember {
   id: string;
   name: string;
+  /** 간략 모드 휴가 표기용 별칭 (예: 강주, 강지). 비워두면 자동 계산 */
+  shortName?: string;
   role?: string;
 }
 
@@ -99,6 +101,8 @@ export interface ScheduleSettings {
   avoidConsecutiveBus: boolean;
   rotateMergedTaxi: boolean;
   rotateWeekend: boolean;
+  balanceDislikedCourses?: boolean;
+  dislikedCategories?: CourseCategory[];
   centerPasscode?: string; // optional passcode for shared editing
 }
 
@@ -128,8 +132,18 @@ export interface TeamFairnessStats {
   busCohorts: number;
   busDays: number;
   mergedTaxiCohorts: number;
+  mergedTaxiDays: number;
+  soloTaxiDays: number;
   weekendCohorts: number;
+  weekendDays: number;
+  beopjeongDays: number;
+  ilgiDays: number;
+  dislikedDays: number;
+  dislikedCohorts: number;
   shortCourseDays: number;
+  otherShortDays: number;
+  categoryDays: Record<CourseCategory, number>;
+  categoryCohorts: Record<CourseCategory, number>;
   understaffedCount: number;
   monthlyDays: number[]; // index 0..11 for Jan..Dec
   monthlyBusDays: number[]; // index 0..11

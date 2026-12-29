@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialWorkspace } from '../data/default2027';
-import { runAutoAssign } from '../engine/scheduler';
+import { createInitialWorkspace, resolveMemberShortName } from '../data/default2027';
+import { analyzeSchedule, runAutoAssign } from '../engine/scheduler';
 import { computePeriodProgress } from './periodStats';
 import { getBuiltinKoreanHolidays, normalizeKoreanHolidayName } from './holidayService';
 
@@ -40,5 +40,34 @@ describe('periodStats & holidayService', () => {
     expect(normalizeKoreanHolidayName('설날 대체공휴일')).toBe('대체휴일');
     expect(getBuiltinKoreanHolidays(2027)['2027-07-01']).toBe('창립기념일');
     expect(getBuiltinKoreanHolidays(2028)['2028-03-01']).toBe('삼일절');
+  });
+
+  it('distinguishes duplicate surnames automatically and respects custom shortName', () => {
+    const ws = createInitialWorkspace();
+    ws.teams[0].members = [
+      { id: 'k1', name: '강주현' },
+      { id: 'k2', name: '강지훈' },
+      { id: 'a1', name: '안철수' },
+    ];
+    // Duplicate surname auto-uses 2 characters
+    expect(resolveMemberShortName('k1', '강주현', ws.teams)).toBe('강주');
+    expect(resolveMemberShortName('k2', '강지훈', ws.teams)).toBe('강지');
+    // Unique surname uses 1 character
+    expect(resolveMemberShortName('a1', '안철수', ws.teams)).toBe('안');
+
+    // Custom shortName overrides auto behavior
+    ws.teams[0].members[0].shortName = '주현';
+    expect(resolveMemberShortName('k1', '강주현', ws.teams)).toBe('주현');
+  });
+
+  it('balances disliked courses (법정, 일기) fairly across teams', () => {
+    const ws = createInitialWorkspace();
+    ws.cohorts = runAutoAssign(ws.cohorts, ws.teams, ws.leaves, ws.settings, {
+      preserveLocked: false,
+    });
+    const { stats } = analyzeSchedule(ws.cohorts, ws.teams, ws.leaves, ws.settings);
+    const dislikedDays = stats.map((s) => s.dislikedDays);
+    const spread = Math.max(...dislikedDays) - Math.min(...dislikedDays);
+    expect(spread).toBeLessThanOrEqual(2);
   });
 });

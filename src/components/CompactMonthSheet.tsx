@@ -21,7 +21,7 @@ import {
   ROOMS,
   Team,
 } from '../types/schedule';
-import { getActiveMembers } from '../data/default2027';
+import { getActiveMembers, resolveMemberShortName } from '../data/default2027';
 import {
   getDayOfWeek,
   getMonthWeeks,
@@ -126,6 +126,126 @@ interface CompactMonthSheetProps {
   onToggleLockWeek: (dates: string[], lock: boolean) => void;
 }
 
+type FontScaleKey = 'sm' | 'md' | 'lg' | 'xl';
+
+const FONT_SCALE_ORDER: FontScaleKey[] = ['sm', 'md', 'lg', 'xl'];
+const FONT_SCALE_STORAGE_KEY = 'hwaseong_sheet_font_scale_v1';
+
+const FONT_SCALES: Record<
+  FontScaleKey,
+  {
+    label: string;
+    table: string;
+    th: string;
+    subTh: string;
+    date: string;
+    holiday: string;
+    memo: string;
+    room: string;
+    teamBadge: string;
+    inlineTeam: string;
+    leave: string;
+    note: string;
+    weekend: string;
+    colTeam: string;
+    colRoom: string;
+    colCat: string;
+    colCount: string;
+    colLeave: string;
+  }
+> = {
+  sm: {
+    label: '작게',
+    table: 'text-[11px] leading-[1.15]',
+    th: 'text-[11px]',
+    subTh: 'text-[10px]',
+    date: 'text-[10px]',
+    holiday: 'text-[9px] leading-[13px]',
+    memo: 'text-[9px] leading-[13px]',
+    room: 'text-[10px]',
+    teamBadge: 'text-[10px] leading-[14px] px-1',
+    inlineTeam: 'text-[9px] leading-[12px]',
+    leave: 'text-[10px] leading-[1.2]',
+    note: 'text-[9px]',
+    weekend: 'text-[10px] leading-[15px]',
+    colTeam: 'w-[48px]',
+    colRoom: 'w-[44px]',
+    colCat: 'w-[46px]',
+    colCount: 'w-[28px]',
+    colLeave: 'w-[160px]',
+  },
+  md: {
+    label: '보통',
+    table: 'text-[12.5px] leading-[1.15]',
+    th: 'text-[12px]',
+    subTh: 'text-[11px]',
+    date: 'text-[11px]',
+    holiday: 'text-[10px] leading-[14px]',
+    memo: 'text-[10px] leading-[14px]',
+    room: 'text-[11.5px]',
+    teamBadge: 'text-[11px] leading-[15px] px-1',
+    inlineTeam: 'text-[10px] leading-[13px]',
+    leave: 'text-[11.5px] leading-[1.2]',
+    note: 'text-[10px]',
+    weekend: 'text-[11px] leading-[16px]',
+    colTeam: 'w-[52px]',
+    colRoom: 'w-[48px]',
+    colCat: 'w-[52px]',
+    colCount: 'w-[32px]',
+    colLeave: 'w-[175px]',
+  },
+  lg: {
+    label: '크게',
+    table: 'text-[14px] leading-[1.12]',
+    th: 'text-[13px]',
+    subTh: 'text-[11.5px]',
+    date: 'text-[12px]',
+    holiday: 'text-[10.5px] leading-[14px]',
+    memo: 'text-[10.5px] leading-[14px]',
+    room: 'text-[12.5px]',
+    teamBadge: 'text-[12px] leading-[16px] px-1.5',
+    inlineTeam: 'text-[10.5px] leading-[14px]',
+    leave: 'text-[12.5px] leading-[1.18]',
+    note: 'text-[11px]',
+    weekend: 'text-[12px] leading-[17px]',
+    colTeam: 'w-[56px]',
+    colRoom: 'w-[52px]',
+    colCat: 'w-[56px]',
+    colCount: 'w-[34px]',
+    colLeave: 'w-[190px]',
+  },
+  xl: {
+    label: '특대',
+    table: 'text-[15.5px] leading-[1.12]',
+    th: 'text-[14px]',
+    subTh: 'text-[12px]',
+    date: 'text-[13px]',
+    holiday: 'text-[11.5px] leading-[15px]',
+    memo: 'text-[11.5px] leading-[15px]',
+    room: 'text-[13.5px]',
+    teamBadge: 'text-[13px] leading-[17px] px-1.5',
+    inlineTeam: 'text-[11.5px] leading-[15px]',
+    leave: 'text-[13.5px] leading-[1.18]',
+    note: 'text-[12px]',
+    weekend: 'text-[13px] leading-[18px]',
+    colTeam: 'w-[60px]',
+    colRoom: 'w-[56px]',
+    colCat: 'w-[62px]',
+    colCount: 'w-[38px]',
+    colLeave: 'w-[205px]',
+  },
+};
+
+function loadSavedFontScale(): FontScaleKey {
+  try {
+    const raw = localStorage.getItem(FONT_SCALE_STORAGE_KEY);
+    if (raw === 'sm' || raw === 'md' || raw === 'lg' || raw === 'xl') return raw;
+  } catch {
+    // ignore
+  }
+  return 'lg'; // 기본값을 '크게'로 설정해 전자칠판 가독성 대폭 향상
+}
+
 export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
   year,
   selectedMonth,
@@ -148,6 +268,24 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
   onToggleLockWeek,
 }) => {
   const [shortLeaveNames, setShortLeaveNames] = useState<boolean>(true);
+  const [fontScale, setFontScale] = useState<FontScaleKey>(() => loadSavedFontScale());
+
+  const updateFontScale = (next: FontScaleKey) => {
+    setFontScale(next);
+    try {
+      localStorage.setItem(FONT_SCALE_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
+  };
+
+  const stepFontScale = (delta: -1 | 1) => {
+    const idx = FONT_SCALE_ORDER.indexOf(fontScale);
+    const nextIdx = Math.max(0, Math.min(FONT_SCALE_ORDER.length - 1, idx + delta));
+    updateFontScale(FONT_SCALE_ORDER[nextIdx]);
+  };
+
+  const fs = FONT_SCALES[fontScale];
   const weeks = useMemo(() => getMonthWeeks(year, selectedMonth), [year, selectedMonth]);
   const teamMap = useMemo(() => new Map(teams.map((t) => [t.id, t])), [teams]);
 
@@ -187,7 +325,6 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
   };
 
   const isTight = isFullscreen || weeks.length >= 6;
-  const totalWeekCount = weeks.length;
 
   const sheetContent = (
     <div
@@ -256,6 +393,39 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
         </div>
 
         <div className="no-print flex flex-wrap items-center gap-1">
+          {/* Font Size Control (A- / size / A+) */}
+          <div className="inline-flex items-center overflow-hidden rounded-md border border-slate-300 bg-white">
+            <button
+              type="button"
+              onClick={() => stepFontScale(-1)}
+              disabled={fontScale === 'sm'}
+              className="px-1.5 py-0.5 text-[11px] font-extrabold text-slate-700 hover:bg-slate-100 disabled:opacity-35"
+              title="글씨 작게"
+            >
+              A-
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const idx = FONT_SCALE_ORDER.indexOf(fontScale);
+                updateFontScale(FONT_SCALE_ORDER[(idx + 1) % FONT_SCALE_ORDER.length]);
+              }}
+              className="border-x border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+              title="클릭하여 글씨 크기 순환 (작게/보통/크게/특대)"
+            >
+              글씨:{fs.label}
+            </button>
+            <button
+              type="button"
+              onClick={() => stepFontScale(1)}
+              disabled={fontScale === 'xl'}
+              className="px-1.5 py-0.5 text-[11px] font-extrabold text-slate-700 hover:bg-slate-100 disabled:opacity-35"
+              title="글씨 크게"
+            >
+              A+
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => setShortLeaveNames(!shortLeaveNames)}
@@ -301,39 +471,35 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
         }`}
       >
         <table
-          className={`w-full min-w-[980px] table-fixed border-collapse ${
+          className={`w-full min-w-[1040px] table-fixed border-collapse ${
             isFullscreen ? 'h-full' : ''
-          } ${
-            isFullscreen && totalWeekCount >= 6
-              ? 'text-[10px] leading-none'
-              : 'text-[11px] leading-none'
-          }`}
+          } ${fs.table}`}
         >
           <colgroup>
-            <col className="w-[48px]" />
-            <col className="w-[42px]" />
-            {/* 5 weekdays x (과정 44px, 업체 flex, 인원 26px) */}
+            <col className={fs.colTeam} />
+            <col className={fs.colRoom} />
+            {/* 5 weekdays x (과정, 업체 flex, 인원) */}
             {Array.from({ length: 5 }).map((_, i) => (
               <React.Fragment key={i}>
-                <col className="w-[44px]" />
+                <col className={fs.colCat} />
                 <col />
-                <col className="w-[26px]" />
+                <col className={fs.colCount} />
               </React.Fragment>
             ))}
-            <col className="w-[155px]" />
+            <col className={fs.colLeave} />
           </colgroup>
 
           <thead>
-            <tr className="border-b border-slate-700 bg-slate-200/90 text-slate-900">
+            <tr className={`border-b border-slate-700 bg-slate-200/90 text-slate-950 ${fs.th}`}>
               <th
                 rowSpan={2}
-                className="border-r border-slate-400 px-1 py-0.5 text-center text-[11px] font-extrabold"
+                className="border-r border-slate-400 px-1 py-0.5 text-center font-extrabold"
               >
                 팀
               </th>
               <th
                 rowSpan={2}
-                className="border-r-2 border-slate-700 px-0.5 py-0.5 text-center text-[11px] font-extrabold"
+                className="border-r-2 border-slate-700 px-0.5 py-0.5 text-center font-extrabold"
               >
                 강의실
               </th>
@@ -341,19 +507,19 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                 <th
                   key={dayName}
                   colSpan={3}
-                  className="border-r-2 border-slate-700 py-0.5 text-center text-[11px] font-extrabold"
+                  className="border-r-2 border-slate-700 py-0.5 text-center font-extrabold"
                 >
                   {dayName}
                 </th>
               ))}
               <th
                 rowSpan={2}
-                className="bg-amber-50/90 px-1.5 py-0.5 text-center text-[11px] font-extrabold text-slate-900"
+                className="bg-amber-50/90 px-1.5 py-0.5 text-center font-extrabold text-slate-950"
               >
                 휴가 및 특이사항
               </th>
             </tr>
-            <tr className="border-b-2 border-slate-800 bg-slate-100 text-[10px] font-bold text-slate-600">
+            <tr className={`border-b-2 border-slate-800 bg-slate-100 font-bold text-slate-700 ${fs.subTh}`}>
               {Array.from({ length: 5 }).map((_, i) => (
                 <React.Fragment key={i}>
                   <th className="border-r border-slate-300 py-0.5 text-center">과정</th>
@@ -395,7 +561,7 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                       className="border-r-2 border-b border-slate-700 px-0.5 py-0 text-center"
                     >
                       <div className="flex items-center justify-center gap-0.5">
-                        <span className="text-[10px] font-extrabold text-slate-600">{wIdx + 1}주</span>
+                        <span className={`font-extrabold text-slate-700 ${fs.date}`}>{wIdx + 1}주</span>
                         <button
                           type="button"
                           onClick={() =>
@@ -450,23 +616,23 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                         >
                           <div className="flex items-center gap-1 overflow-hidden">
                             <span
-                              className={`shrink-0 text-[10px] font-extrabold ${
+                              className={`shrink-0 font-extrabold ${fs.date} ${
                                 holiday ? 'text-rose-600' : ''
                               }`}
                             >
                               {isOther ? `${dMonth}/${dDay}일` : `${dDay}일`}
                             </span>
                             {holiday && (
-                              <span className="shrink-0 rounded bg-rose-100 px-1 text-[9px] font-bold leading-[13px] text-rose-700">
+                              <span className={`shrink-0 rounded bg-rose-100 px-1 font-bold text-rose-700 ${fs.holiday}`}>
                                 {holiday}
                               </span>
                             )}
                             {memo ? (
-                              <span className="min-w-0 flex-1 truncate rounded bg-amber-100/90 px-1 text-[9px] font-bold leading-[13px] text-amber-900">
+                              <span className={`min-w-0 flex-1 truncate rounded bg-amber-100/90 px-1 font-bold text-amber-950 ${fs.memo}`}>
                                 {memo}
                               </span>
                             ) : (
-                              <span className="no-print ml-auto hidden shrink-0 text-[8px] font-semibold text-slate-400 group-hover/dt:inline">
+                              <span className="no-print ml-auto hidden shrink-0 text-[9px] font-semibold text-slate-400 group-hover/dt:inline">
                                 +메모
                               </span>
                             )}
@@ -490,19 +656,22 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                             return (
                               <div
                                 key={d}
-                                className={`flex items-baseline gap-1 ${
-                                  isFullscreen ? 'text-[10px] leading-[1.2]' : 'text-[10px] leading-[1.25]'
-                                }`}
+                                className={`flex items-baseline gap-1 ${fs.leave}`}
                               >
-                                <span className="w-3.5 shrink-0 font-extrabold text-slate-600">
+                                <span className="w-4 shrink-0 font-extrabold text-slate-700">
                                   {dow}:
                                 </span>
                                 <div className="flex min-w-0 flex-1 flex-wrap gap-x-1">
                                   {dayLvs.map((lv) => {
                                     const tm = teamMap.get(lv.teamId);
                                     const pal = getTeamPalette(tm?.color);
+                                    const shortDisplayName = resolveMemberShortName(
+                                      lv.memberId,
+                                      lv.memberName,
+                                      teams,
+                                    );
                                     const display = shortLeaveNames
-                                      ? `${formatShortMemberName(lv.memberName)}(${formatShortLeaveTag(
+                                      ? `${shortDisplayName}(${formatShortLeaveTag(
                                           lv.type,
                                           lv.note,
                                         )})`
@@ -510,7 +679,7 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                                     return (
                                       <span
                                         key={lv.id}
-                                        className="inline-flex items-center gap-0.5 font-bold text-slate-900"
+                                        className="inline-flex items-center gap-0.5 font-extrabold text-slate-950"
                                       >
                                         <span className={`inline-block h-1.5 w-1.5 rounded-full ${pal.dot}`} />
                                         {display}
@@ -524,7 +693,7 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                         </div>
 
                         {wNote && (
-                          <div className="truncate rounded bg-white/80 px-1 py-0.5 text-[9px] font-semibold text-blue-800 ring-1 ring-blue-100">
+                          <div className={`truncate rounded bg-white/80 px-1 py-0.5 font-bold text-blue-800 ring-1 ring-blue-100 ${fs.note}`}>
                             {wNote}
                           </div>
                         )}
@@ -575,7 +744,7 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                                 <React.Fragment key={`${tm.id}-${i}`}>
                                   {i > 0 && <span className="text-[8px] font-bold text-slate-400">›</span>}
                                   <span
-                                    className={`inline-block rounded px-1 py-0 text-[9px] font-extrabold leading-[14px] ${pal.badge} ${
+                                    className={`inline-block rounded py-0 font-extrabold ${fs.teamBadge} ${pal.badge} ${
                                       dimmed ? 'opacity-25' : ''
                                     }`}
                                   >
@@ -592,12 +761,12 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
 
                         {/* 강의실 Column */}
                         <td
-                          className={`border-r-2 border-slate-700 px-0.5 py-0 text-center text-[10px] font-extrabold ${
+                          className={`border-r-2 border-slate-700 px-0.5 py-0 text-center font-extrabold ${fs.room} ${
                             room === '관제동'
                               ? 'bg-indigo-50 text-indigo-900'
                               : roomHasMerged
                                 ? 'bg-orange-50/80 text-orange-900'
-                                : 'bg-slate-50 text-slate-700'
+                                : 'bg-slate-50 text-slate-800'
                           }`}
                         >
                           <span>{roomShort}</span>
@@ -658,14 +827,14 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                                 title={`${c.category} ${c.label}${c.notes ? ` / ${c.notes}` : ''}`}
                               >
                                 <div className="flex items-center justify-between gap-0.5">
-                                  <span className="truncate font-semibold text-slate-900">
+                                  <span className="truncate font-bold text-slate-950">
                                     {displayLabel}
                                   </span>
                                   {showInlineTeam && effTeam && (
                                     <span
-                                      className={`shrink-0 rounded px-0.5 text-[8px] font-bold leading-[12px] ${
+                                      className={`shrink-0 rounded px-0.5 font-extrabold ${fs.inlineTeam} ${
                                         subId
-                                          ? 'bg-amber-200 text-amber-900'
+                                          ? 'bg-amber-200 text-amber-950'
                                           : getTeamPalette(effTeam.color).badge
                                       }`}
                                     >
@@ -679,7 +848,7 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                               {/* 인원 */}
                               <td
                                 onClick={() => onEditCohort(c)}
-                                className={`cursor-pointer border-r-2 border-slate-700 px-0.5 py-0 text-right font-semibold tabular-nums text-slate-700 transition hover:bg-blue-50/60 ${
+                                className={`cursor-pointer border-r-2 border-slate-700 px-0.5 py-0 text-right font-bold tabular-nums text-slate-900 transition hover:bg-blue-50/60 ${
                                   hasIssue ? 'bg-red-50 text-red-700' : 'bg-white'
                                 } ${dimmed ? 'opacity-20' : ''}`}
                               >
@@ -697,13 +866,13 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                     <tr className="border-b-2 border-slate-800 bg-indigo-50/70">
                       <td
                         colSpan={2}
-                        className="border-r-2 border-slate-700 px-0.5 py-0 text-center text-[9px] font-extrabold text-indigo-900"
+                        className={`border-r-2 border-slate-700 px-0.5 py-0 text-center font-extrabold text-indigo-900 ${fs.weekend}`}
                       >
                         토·일
                       </td>
                       <td colSpan={15} className="border-r-2 border-slate-700 px-1.5 py-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[9px] font-extrabold text-indigo-800">
+                          <span className={`font-extrabold text-indigo-800 ${fs.weekend}`}>
                             주말 ({Number(week.saturday.slice(5, 7))}/{Number(week.saturday.slice(8, 10))}~
                             {Number(week.sunday.slice(8, 10))})
                           </span>
@@ -716,21 +885,21 @@ export const CompactMonthSheet: React.FC<CompactMonthSheetProps> = ({
                                 key={c.id}
                                 type="button"
                                 onClick={() => onEditCohort(c)}
-                                className={`inline-flex items-center gap-1 rounded border border-indigo-200 bg-white px-1.5 py-0 text-[9px] font-bold leading-[15px] text-slate-800 hover:bg-indigo-50 ${
+                                className={`inline-flex items-center gap-1 rounded border border-indigo-200 bg-white px-1.5 py-0 font-bold text-slate-900 hover:bg-indigo-50 ${fs.weekend} ${
                                   dimmed ? 'opacity-25' : ''
                                 }`}
                               >
                                 {tm && (
-                                  <span className={`rounded px-1 text-[8px] font-extrabold ${pal.badge}`}>
+                                  <span className={`rounded px-1 font-extrabold ${fs.inlineTeam} ${pal.badge}`}>
                                     {tm.name}
                                   </span>
                                 )}
-                                <span className="rounded bg-[#b85414] px-1 text-[8px] text-white">
+                                <span className={`rounded bg-[#b85414] px-1 text-white ${fs.inlineTeam}`}>
                                   {c.category}
                                 </span>
                                 <span>{c.room}</span>
-                                <span className="text-slate-600">{c.label}</span>
-                                {c.trainees > 0 && <span className="text-slate-400">{c.trainees}명</span>}
+                                <span className="text-slate-700">{c.label}</span>
+                                {c.trainees > 0 && <span className="text-slate-500">{c.trainees}명</span>}
                               </button>
                             );
                           })}

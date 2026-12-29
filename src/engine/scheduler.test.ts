@@ -84,9 +84,18 @@ describe('2027 화성체험센터 스케줄러 검증', () => {
       .filter((c) => c.dates[0] < '2027-04-01')
       .map((c) => ({ id: c.id, teamId: c.teamId }));
 
-    // 4월 첫 버신10의 팀을 수동으로 5팀으로 바꾸고 잠금
+    // 4월 첫 버신10의 팀을 3월 이월 일정과 겹치지 않는 다른 팀으로 수동 변경 후 잠금
     const targetIdx = initial.findIndex((c) => c.dates[0] >= '2027-04-01' && c.category === '버신10');
-    initial[targetIdx] = { ...initial[targetIdx], teamId: 'team-5', locked: true };
+    const targetCohort = initial[targetIdx];
+    const carryoverBusy = new Set(
+      initial
+        .filter((c) => c.dates[0] < '2027-04-01' && c.dates.some((d) => targetCohort.dates.includes(d)))
+        .map((c) => c.teamId),
+    );
+    const manualTeamId =
+      ws.teams.find((t) => t.id !== targetCohort.teamId && !carryoverBusy.has(t.id))?.id ??
+      'team-5';
+    initial[targetIdx] = { ...targetCohort, teamId: manualTeamId, locked: true };
 
     const reassigned = runAutoAssign(initial, ws.teams, ws.leaves, ws.settings, {
       fromDate: '2027-04-01',
@@ -99,8 +108,8 @@ describe('2027 화성체험센터 스케줄러 검증', () => {
       .map((c) => ({ id: c.id, teamId: c.teamId }));
     expect(afterBeforeApr).toEqual(beforeApr);
 
-    // 잠금된 4월 버신10은 team-5 유지
-    expect(reassigned[targetIdx].teamId).toBe('team-5');
+    // 잠금된 4월 버신10은 수동 지정한 팀 유지
+    expect(reassigned[targetIdx].teamId).toBe(manualTeamId);
 
     // 전체 공정성 및 무충돌 유지
     const { conflicts } = analyzeSchedule(reassigned, ws.teams, ws.leaves, ws.settings);

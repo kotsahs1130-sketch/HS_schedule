@@ -12,13 +12,15 @@ import {
 import {
   Cohort,
   COURSE_CATEGORIES,
+  CourseCategory,
   LEAVE_TYPES,
   LeaveEntry,
   LeaveType,
   ScheduleSettings,
   Team,
 } from '../types/schedule';
-import { getActiveMembers } from '../data/default2027';
+import { getActiveMembers, resolveMemberShortName } from '../data/default2027';
+import { getDislikedCategories } from '../engine/scheduler';
 import { formatShortDate, generateId, isDateInRange } from '../utils/dateUtils';
 import { getTeamPalette, TEAM_COLOR_KEYS } from '../utils/themeUtils';
 
@@ -126,6 +128,35 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
           : t,
       ),
     );
+  };
+
+  const handleMemberShortNameChange = (teamId: string, memberId: string, shortName: string) => {
+    onUpdateTeams(
+      teams.map((t) =>
+        t.id === teamId
+          ? {
+              ...t,
+              members: t.members.map((m) =>
+                m.id === memberId ? { ...m, shortName } : m,
+              ),
+            }
+          : t,
+      ),
+    );
+  };
+
+  const dislikedCategories = getDislikedCategories(settings);
+
+  const handleToggleDislikedCategory = (cat: CourseCategory) => {
+    const exists = dislikedCategories.includes(cat);
+    const next = exists
+      ? dislikedCategories.filter((c) => c !== cat)
+      : [...dislikedCategories, cat];
+    onUpdateSettings({
+      ...settings,
+      balanceDislikedCourses: true,
+      dislikedCategories: next,
+    });
   };
 
   const handleAddMemberSlot = (teamId: string) => {
@@ -438,7 +469,7 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
             <div>
               <h2 className="text-base font-bold text-slate-900">팀 및 팀원 명단 관리</h2>
               <p className="text-xs text-slate-500">
-                팀원이 2명뿐이어도 괜찮습니다. <strong>빈칸은 자동으로 무시</strong>되며 이름이 적힌 인원만 활동 인원으로 계산됩니다.
+                팀원이 2명뿐이어도 <strong>빈칸은 자동 무시</strong>됩니다. 성이 같은 교수님(예: 강주현·강지훈)은 우측 <strong>간략표기 칸</strong>에 <code>강주</code>/<code>강지</code>처럼 지정할 수 있으며, 비워두면 동성일 때 자동으로 앞 2글자가 표시됩니다.
               </p>
             </div>
           </div>
@@ -495,22 +526,42 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
                   </div>
                 </div>
 
-                {/* Member input rows (empty allowed & ignored!) */}
+                {/* Member input rows (empty allowed & ignored! + custom shortName for same surnames) */}
+                <div className="mb-1 flex items-center gap-1 px-0.5 text-[10px] font-bold text-slate-500">
+                  <span className="flex-1">이름</span>
+                  <span className="w-14 text-center">간략표기</span>
+                  <span className="w-5" />
+                </div>
                 <div className="flex-1 space-y-1.5">
                   {team.members.map((member, idx) => {
                     const isBlank = member.name.trim().length === 0;
+                    const autoShort = isBlank
+                      ? ''
+                      : resolveMemberShortName(member.id, member.name, teams);
                     return (
                       <div key={member.id} className="flex items-center gap-1">
                         <input
                           type="text"
                           value={member.name}
                           onChange={(e) => handleMemberNameChange(team.id, member.id, e.target.value)}
-                          placeholder={`팀원 ${idx + 1} (빈칸 시 무시)`}
-                          className={`min-w-0 flex-1 rounded-lg border px-2.5 py-1.5 text-xs font-medium focus:border-blue-500 focus:outline-none ${
+                          placeholder={`팀원 ${idx + 1} (빈칸 무시)`}
+                          className={`min-w-0 flex-1 rounded-lg border px-2 py-1.5 text-xs font-medium focus:border-blue-500 focus:outline-none ${
                             isBlank
                               ? 'border-dashed border-slate-300 bg-white/60 text-slate-400'
                               : 'border-slate-200 bg-white text-slate-800'
                           }`}
+                        />
+                        <input
+                          type="text"
+                          value={member.shortName ?? ''}
+                          disabled={isBlank}
+                          maxLength={5}
+                          onChange={(e) =>
+                            handleMemberShortNameChange(team.id, member.id, e.target.value)
+                          }
+                          placeholder={autoShort || '자동'}
+                          title="휴가 간략 모드에 표시될 이름 (예: 강주, 강지). 비워두면 자동 표기"
+                          className="w-14 shrink-0 rounded-lg border border-slate-200 bg-white px-1.5 py-1.5 text-center text-xs font-bold text-amber-800 placeholder:font-normal placeholder:text-slate-400 focus:border-amber-500 focus:outline-none disabled:bg-slate-100/60"
                         />
                         {team.members.length > 1 && (
                           <button
@@ -641,6 +692,58 @@ export const TeamLeaveView: React.FC<TeamLeaveViewProps> = ({
             />
             반차도 결원(휴가)으로 계산
           </label>
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-rose-200 bg-rose-50/40 px-3 py-2.5 text-xs font-bold text-rose-900 hover:bg-rose-50">
+            <input
+              type="checkbox"
+              checked={settings.balanceDislikedCourses !== false}
+              onChange={(e) =>
+                onUpdateSettings({ ...settings, balanceDislikedCourses: e.target.checked })
+              }
+              className="h-4 w-4 rounded border-rose-300 text-rose-600"
+            />
+            기피 교육(법정·일기 등) 균등 순환 배정
+          </label>
+        </div>
+
+        {/* Disliked Courses Selection */}
+        <div className="mt-3 rounded-xl border border-rose-200/80 bg-rose-50/40 p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-xs font-extrabold text-rose-900">
+                기피 교육 대상 과정 선택 (자동배정 시 팀별 균등 분배 및 연속 배정 방지)
+              </div>
+              <p className="text-[11px] text-rose-700/80">
+                기본적으로 <strong>법정</strong>과 <strong>일기(일반기본)</strong>가 지정되어 있습니다. 필요에 따라 과정을 추가/해제한 뒤 재배정을 누르세요.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onReassignWithLeaves}
+              className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-rose-700"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              기피 과정 반영해 재배정
+            </button>
+          </div>
+          <div className="mt-2.5 flex flex-wrap gap-1.5">
+            {COURSE_CATEGORIES.map((cat) => {
+              const selected = dislikedCategories.includes(cat);
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => handleToggleDislikedCategory(cat)}
+                  className={`rounded-full px-3 py-1 text-xs font-bold transition ${
+                    selected
+                      ? 'bg-rose-600 text-white shadow-sm'
+                      : 'border border-slate-300 bg-white text-slate-600 hover:border-rose-300 hover:text-rose-700'
+                  }`}
+                >
+                  {selected ? `✓ ${cat}` : cat}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>
